@@ -39,7 +39,7 @@ The holder gets exclusive use of one resource until it releases it; nothing
 about the resource is built in. Make a class a pool by giving it shell commands
 (each optional; `--pool-create ""` removes one):
 
-`coordinator.py config set-class <NAME> --pool-create CMD --pool-start CMD --pool-stop CMD --pool-delete CMD --pool-max N`
+`coordinator.py config set-class <NAME> --pool-create CMD --pool-start CMD --pool-stop CMD --pool-delete CMD --pool-recycle CMD --pool-max N`
 
 Each command reads `MOP_CLASS`, `MOP_RESOURCE`, `MOP_RESOURCE_INFO` (JSON),
 `MOP_LEASE_ID` and `MOP_WORKTREE` from its environment. When the request set
@@ -63,6 +63,8 @@ create leaves none). Manage the pool with
 `coordinator.py resource list|add|mark|remove <NAME> [--name R] [--state free|stopped|failed] [--info JSON] [--delete]`:
 `add` registers an existing resource, `mark` repairs a state, `remove --delete`
 runs the delete command. Free or held is derived from the leases.
+
+Pool adapters implement the configured command contract. Keep provider-specific commands and recovery procedures in the project’s private configuration.
 
 Picking: a request may carry `puppet.py request ... --prefer KEY=VALUE`
 (repeatable; for example `--prefer size=large`) or `--resource <name>`.
