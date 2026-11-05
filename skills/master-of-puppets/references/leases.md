@@ -64,7 +64,39 @@ create leaves none). Manage the pool with
 `add` registers an existing resource, `mark` repairs a state, `remove --delete`
 runs the delete command. Free or held is derived from the leases.
 
-Pool adapters implement the configured command contract. Keep provider-specific commands and recovery procedures in the project’s private configuration.
+**Recycle.** With `--pool-recycle CMD`, a resource is reset at each grant
+and each release, so every holder starts clean. `puppet.py await-grant`
+runs it on the granted resource before it prints `GRANTED`; `puppet.py
+release` runs it after the release, while the resource is `recycling`
+(busy, so no grant takes it). The command ends with one JSON line:
+`{"freeGiB": N}` and exit 0 when the resource is clean, or
+`{"failed": "<reason>"}` and a non-zero exit when it reached the resource
+and the reset or a check failed. A failed recycle destroys the resource
+with the delete command and removes it from the pool (a failed delete marks
+it failed); the lease's coordinator gets `RECYCLE-DESTROYED` in its inbox.
+At a grant, the lease is dropped with a `release ... result=fail` line and
+the entry is queued again at the front, up to 3 destroyed resources per
+`await-grant`. Any other failure (no JSON line, ssh exit 255, the
+15-minute timeout) counts as unreachable: the resource is kept, never
+destroyed for a missing key or a network fault. At a grant, an unreachable
+resource is not granted either: it is marked failed (files untouched; `resource
+mark ... --state free` returns it), the coordinator gets `RECYCLE-UNREACHABLE`,
+and the entry is queued again at the front, so no holder gets a resource that
+was not reset. Recycle is off until `config set-class ... --pool-recycle` sets
+the command; installing the helpers does not turn it on. The events log records
+`resource recycled CLS NAME free=N GiB`, `resource recycle-unreachable`,
+`resource destroyed CLS NAME reason="..."` and `resource destroy-failed`.
+When a grant has to create a resource and another one comes free while the
+create runs, the grant takes the free one (checked every 10 s) and the create
+finishes in the background into the pool, free. A recycle at grant may print
+more facts in its JSON line (for example an ssh alias and the uptime); they
+go on the holder's `RESOURCE` line. A recycle command for a VM with a
+checkout typically fetches the base branch, forces the checkout to it, runs
+`git clean` (it may keep installed dependencies, so the next install is
+fast), and checks that the tree is clean and the disk has room. Before the
+reset it commits a dirty checkout to a ref such as
+`refs/recycle/<time>-<lease>` on the VM, so it stays recoverable there until
+the VM is destroyed; the reset goes ahead regardless.
 
 Picking: a request may carry `puppet.py request ... --prefer KEY=VALUE`
 (repeatable; for example `--prefer size=large`) or `--resource <name>`.
