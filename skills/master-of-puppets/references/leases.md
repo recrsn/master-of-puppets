@@ -39,7 +39,7 @@ The holder gets exclusive use of one resource until it releases it; nothing
 about the resource is built in. Make a class a pool by giving it shell commands
 (each optional; `--pool-create ""` removes one):
 
-`coordinator.py config set-class <NAME> --pool-create CMD --pool-start CMD --pool-stop CMD --pool-delete CMD --pool-recycle CMD --pool-max N`
+`coordinator.py config set-class <NAME> --pool-create CMD --pool-start CMD --pool-stop CMD --pool-delete CMD --pool-recycle CMD --pool-health CMD --pool-max N`
 
 Each command reads `MOP_CLASS`, `MOP_RESOURCE`, `MOP_RESOURCE_INFO` (JSON),
 `MOP_LEASE_ID` and `MOP_WORKTREE` from its environment. When the request set
@@ -58,11 +58,16 @@ exits 3 and the server's auto acquire retries. After `GRANTED`, the member sees
 `RESOURCE <name> <info>`. `puppet.py release` returns the resource and never stops it: a stop is
 costly and the next grant may come soon. The server's pool upkeep stops it
 after `--pool-stop-after-minutes M` idle (default 0 = never) and the next grant starts it again.
-A failed `start` or `create` exits 8 and marks the resource failed (a failed
-create leaves none). Manage the pool with
+A failed `start` exits 8 and marks the resource failed (reason `start`); a
+failed `create` exits 8 and leaves none, and its refusal names the create
+command's own error. Manage the pool with
 `coordinator.py resource list|add|mark|remove <NAME> [--name R] [--state free|stopped|failed] [--info JSON] [--delete]`:
 `add` registers an existing resource, `mark` repairs a state, `remove --delete`
 runs the delete command. Free or held is derived from the leases.
+
+Pool adapters implement the configured command contract. Keep provider-specific commands and recovery procedures in the project’s private configuration.
+
+Pool adapters implement the configured command contract. Keep provider-specific commands and recovery procedures in the project’s private configuration.
 
 **Recycle.** With `--pool-recycle CMD`, a resource is reset at each grant
 and each release, so every holder starts clean. `puppet.py await-grant`
@@ -79,8 +84,9 @@ the entry is queued again at the front, up to 3 destroyed resources per
 `await-grant`. Any other failure (no JSON line, ssh exit 255, the
 15-minute timeout) counts as unreachable: the resource is kept, never
 destroyed for a missing key or a network fault. At a grant, an unreachable
-resource is not granted either: it is marked failed (files untouched; `resource
-mark ... --state free` returns it), the coordinator gets `RECYCLE-UNREACHABLE`,
+resource is not granted either: it is marked failed with reason `unreachable`
+(files untouched, not deleted by the upkeep; `resource mark ... --state free`
+returns it), the coordinator gets `RECYCLE-UNREACHABLE`,
 and the entry is queued again at the front, so no holder gets a resource that
 was not reset. Recycle is off until `config set-class ... --pool-recycle` sets
 the command; installing the helpers does not turn it on. The events log records
