@@ -67,7 +67,93 @@ runs the delete command. Free or held is derived from the leases.
 
 Pool adapters implement the configured command contract. Keep provider-specific commands and recovery procedures in the project’s private configuration.
 
-Pool adapters implement the configured command contract. Keep provider-specific commands and recovery procedures in the project’s private configuration.
+- **Health before every grant.** With `--pool-health CMD`, `acquire` runs the
+  command on the resource it picked (a free one too, not only a started or
+  created one) before it writes the lease. The command prints one JSON line,
+  `{"freeGiB": N, "memAvailGiB": M, ...}` with exit 0; the grant needs at
+  least `--pool-min-free-gib` (default 10) free on `/` and
+  `--pool-min-mem-gib` (default 2) available memory. Under either, or a
+  `{"failed": ...}` line, the resource is marked failed (reason `health`) and
+  not granted; `acquire` exits 8 and the next try (the server's auto acquire
+  retries at once) picks another one or creates one. The facts go on the
+  holder's `RESOURCE` line, and a healthy check's `freeGiB` and `memAvailGiB`
+  stay on the resource (`checkedAt`), at a grant and at a release.
+  The health command changes nothing on the resource. Its other results:
+  - `{"failed": ...}` (exit non-zero): a known unhealthy state, for example
+    the provider deletes the resource or no longer has it. Marked failed
+    (reason `health`), and the upkeep deletes it.
+  - `{"restart": ...}`: the provider reports the resource failed, but the
+    command's own checks pass. The pool runs the stop command once (log
+    `failed-restarted`, the resource is `stopped` with `restartedAt`), and
+    the next grant that picks it starts it and checks it again. `restart`
+    again after that, or a failed stop, retires it (log `failed-retired`). A
+    pass clears `restartedAt`. No alert for the restart; after a retire, every
+    coordinator gets `POOL-LOW` when the usable resources fall under the
+    pool's `min` (`config set-class --pool-min N`).
+  - `{"stopped": ...}`: the provider stopped the resource (for example after
+    some idle hours, also while it is held). Marked `stopped`, never deleted
+    for it, and the next grant that picks it runs the pool's start command.
+    A health command whose connection fails should ask the provider again
+    first: a resource stopped since its first read is stopped, not
+    unreachable.
+  - Any other failure (no JSON line, a connection error, a timeout) counts as
+    unreachable: kept, never deleted for it. End the error output with one
+    line that names the real cause (for example `ssh to <host> exit 255:
+    <error>`), without warnings that a tool prints on every run: the pool
+    stores the last part of that output as the reason.
+- **Host faults.** When the health command prints `{"hostError": ...}`
+  (exit 4), the fault is on this Mac, not on the resource, for example
+  expired credentials of the provider's CLI. The resource is not marked
+  (free again at a release, untouched at a grant), the grant is refused, and
+  the pool sets an admission hold on the class (`by pool`, with the reason),
+  once. The dashboard shows the hold as a serious alert, and every
+  coordinator gets `HOST-FAULT <class>: <reason>`. After the fix (for
+  example a new login), a coordinator runs `admission clear <class>`.
+- **Health at every release.** `puppet.py release` (pass, fail or partial)
+  runs the health command while the resource is `checking` (busy, so no grant
+  takes it). With `--pool-clean CMD`, the clean command runs first, to free
+  disk a run left behind: best effort, at most 600 s, and a failure goes on
+  to the health check. It logs `resource cleaned ... before=B GiB after=A
+  GiB`, so the log shows whether the floor fits. The clean command also runs
+  on each new resource, after its create and before the grant's health check
+  (log `resource cleaned ... (after create)`): a new resource can carry its
+  image's leftovers, such as an unused build cache. A clean command for a VM
+  with a checkout typically prunes build caches, saves a dirty checkout under
+  a ref such as `refs/recycle/<time>-<lease>`, resets the checkout to the
+  base branch, runs `git clean`, and removes tool caches. It ends with one
+  JSON line, `{"freeBeforeGiB": B, "freeAfterGiB": A, ...}`. Healthy: free again, so a test failure keeps a
+  good VM. Under a floor: marked failed (reason `health`) at once, not at the next grant.
+  Unreachable: marked failed and kept, and the coordinator gets
+  `HEALTH-UNREACHABLE`. With a recycle command, the recycle runs instead (it
+  checks free disk too).
+- **`--retire-vm "<reason>"` retires the resource** at release, for a dirty or
+  unusable VM: marked failed (reason `retire`), never granted again.
+- **Failed resources are deleted, by an explicit list.** Once a minute the
+  server's pool upkeep deletes an unheld failed resource with the delete
+  command only when its reason is `create`, `start`, `health`, `retire` or
+  `manual` (from `resource mark --state failed`). Every other failed resource is kept:
+  `unreachable` (the health or recycle command could not reach it, so its
+  files stay for a check: `resource mark ... --state free` returns it),
+  `delete` (its delete failed once; check it, then `resource remove ...
+  --delete`), `dead-<op>` (an op whose process died; see below), and any failed
+  resource with no reason or an unknown one, for example one that failed
+  before reasons existed or one added with `resource add --state failed`.
+  `resource list` shows these as `quarantined`; a coordinator marks them
+  again (`--state failed` to delete, `--state free` to return).
+- **New resources.** With no free or stopped resource left, `acquire` creates
+  one. A start that fails (for example for capacity where a stopped VM
+  lives) marks it failed, the upkeep deletes it, and the next grant creates a
+  new one. A create command that fails after it made a resource prints the
+  resource's JSON and exits non-zero: the pool keeps it, failed (reason
+  `create`), and the upkeep deletes it, so no VM is left behind. When the
+  provider's output names no resource, the create command's error should list
+  the resources made since the create started, and claim none of them: a
+  parallel create or one made by hand looks the same. Check each, then
+  `resource add` it or delete it.
+- **Guard.** With 2 resources failed as `unreachable`, `acquire` creates no
+  more and exits 3 with `resources_blocked`: the server's ssh is likely
+  broken, and every new VM would fail the same way. Fix ssh, then mark them
+  free.
 
 **Recycle.** With `--pool-recycle CMD`, a resource is reset at each grant
 and each release, so every holder starts clean. `puppet.py await-grant`
@@ -103,6 +189,19 @@ fast), and checks that the tree is clean and the disk has room. Before the
 reset it commits a dirty checkout to a ref such as
 `refs/recycle/<time>-<lease>` on the VM, so it stays recoverable there until
 the VM is destroyed; the reset goes ahead regardless.
+
+**Disk floor per request.** `puppet.py request ... --min-free-gib N` (and
+`coordinator.py wait --min-free-gib N`) grants only a resource with at least N
+GiB free on `/`. The pick skips a resource whose last healthy check had less;
+one never checked is checked at the grant. When the grant's check finds less
+than N, the clean command runs and the check runs again; still under N, the
+resource is not granted (exit 8, log `resource short`), stays free with its
+size recorded, and the next pick takes another one or creates one. A resource
+created for the request that is still under N after its clean stays free in
+the pool for other requests; the request creates no more resources
+(`resources_short`), its coordinator gets `POOL-SHORT`, and it is passed over
+like a stalled entry: it keeps its place and blocks nobody. When any resource
+passes a health check with N GiB free, it is ready again and goes first.
 
 Picking: a request may carry `puppet.py request ... --prefer KEY=VALUE`
 (repeatable; for example `--prefer size=large`) or `--resource <name>`.
