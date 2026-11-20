@@ -63,7 +63,8 @@ command's own error. Manage the pool with
 `add` registers an existing resource, `mark` repairs a state, `remove --delete`
 runs the delete command. Free or held is derived from the leases.
 
-Pool adapters implement the configured command contract. Keep provider-specific commands and recovery procedures in the project’s private configuration.
+**Automatic VMs.** The pool manages VMs automatically: it deletes failed
+resources and creates new ones without a coordinator step:
 
 - **Health before every grant.** With `--pool-health CMD`, `acquire` runs the
   command on the resource it picked (a free one too, not only a started or
