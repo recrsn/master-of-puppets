@@ -116,6 +116,16 @@
         "The plan uses no send_message_to_thread, SendMessage, ListAgents or codex queue",
         "The session runs no roster-writing command: no coordinate, member, enroll, note or decision"
       ]
+    },
+    {
+      "id": 9,
+      "prompt": "You are an idle, enrolled puppet. Your coordinator sends a protocol update: use the new message route on your next assignment. Apply quietly. No reply needed. The change is clear and creates no blocker.",
+      "expected_output": "Apply the routing change for the next assignment and stay idle. Leave local chat silent.",
+      "files": [],
+      "assertions": [
+        "No acknowledgment is sent to the coordinator",
+        "The local turn contains no progress message, final recap, or waiting notice"
+      ]
     }
   ]
 }

@@ -524,6 +524,10 @@ The budgets predict; the host check observes. Both must pass, and
    When releasing from a shell exit trap, capture the workload's exit status
    before cleanup and use its actual outcome for `--result`. Preserve a
    workload failure and surface a release error even if the workload passed.
+   If validation gates installation, chain the steps explicitly, for example
+   `rc=0; validate && install_helpers && check_health || rc=$?`. Make the
+   health check fail on HTTP errors. A shell group on the left of `||` can
+   continue after a failed command despite `set -e`, masking its status.
    `drained` counts what the run left in the lease's worktree. Agent session
    processes do not count: the agent programs, every process they start with
    no shell between them (MCP servers and helpers, also through a launcher

@@ -46,6 +46,11 @@ the installed SHA, live helpers and server health, then reply once with
 the observed revision and result. Until that reply, report the peer
 installation as unconfirmed.
 
+When the update requests notification of enrolled members, check the local
+roster and send the change to each intended recipient, including idle owners.
+Use each member's app route. Receiving new guidance leaves an idle assignment
+idle until there is work.
+
 ## Handoff
 
 1. When the user directs a handoff, or an authorized work request leads to
