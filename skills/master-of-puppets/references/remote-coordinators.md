@@ -25,7 +25,11 @@ settle the boundary with the other coordinator before assigning it locally.
 Each heartbeat compares new peer messages and local changes against the
 last shared revision, handoff or observation recorded in the ledger.
 Catch up missed messages after an outage. If the host cannot replay them,
-request changes since the last confirmed point. When the comparison finds
+request changes since the last confirmed point. On heartbeat or reconnection,
+also check for unresolved outbound messages, including ones recorded before
+the last heartbeat. Retry a confirmed failed send if its contents still apply.
+If delivery is uncertain, check the peer transcript or ask the peer before
+resending. When the comparison finds
 a discrepancy or an unresolved ownership or coverage question,
 send `COORDINATOR SYNC? — <scope> — <what needs confirmation>` once and
 record it locally. The peer replies with the owner or watch status it can
@@ -37,7 +41,9 @@ stay off the peer channel.
 
 When coordinating an authorized update, send the tested commit SHA. Before
 retrying an interrupted delivery, check whether a newer tested revision has
-superseded it. Record the delivery status the transport actually returned.
+superseded it. Wait for the send result before writing its status in the
+ledger. A failed send is pending delivery. An accepted send is awaiting
+installation confirmation.
 
 The receiver follows its own host's [lease configuration](leases.md) for
 validation. With leases on, obtain a local BUILD grant before running tests.
