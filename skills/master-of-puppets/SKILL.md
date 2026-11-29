@@ -479,9 +479,9 @@ Runs from the schedule in "Coordinator start", step 5, and whenever you resume.
    ledger note. Read new peer messages, apply verified changes locally, and
    send outstanding local changes to shared PRs, streams, handoffs, watches
    and rules. When the records disagree or ownership or coverage needs
-   confirmation, ask the peer for the missing facts. Record what each side
-   last sent or confirmed so the next round can skip unchanged state and
-   pending requests. See [Remote coordinators](references/remote-coordinators.md#ownership).
+   confirmation, ask the peer for the missing facts. Revisit undelivered
+   messages even if a newer ledger note exists. Skip requests the transport
+   accepted that are still awaiting a reply. See [Remote coordinators](references/remote-coordinators.md#ownership).
 7. Apply [Reporting to the user](#reporting-to-the-user). If the round found
    nothing reportable, finish quietly.
 
