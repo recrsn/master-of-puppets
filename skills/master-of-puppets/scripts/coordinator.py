@@ -4037,8 +4037,13 @@ def grant_cmd(args):
         for cls in class_names():
             for held in state[cls]:
                 if held["id"] == args.id:
-                    print(f"{args.id} is already held in {cls} by {held['holder']}")
-                    return 3
+                    owner = held["coordinator"]
+                    expiry = held["expiresAt"]
+                    if dt.datetime.fromisoformat(expiry) <= now():
+                        print(f"{cls} {args.id} expired at {expiry}")
+                        return 3
+                    print(f"{cls} {args.id} is already held by {held['holder']} under {owner} until {expiry}")
+                    return 0 if owner == args.coordinator else 3
         print(f"{args.id} is neither queued nor held; check events --id {shlex.quote(args.id)}")
         return 3
     c, q = hit[0]
