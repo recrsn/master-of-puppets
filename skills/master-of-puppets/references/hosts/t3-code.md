@@ -32,6 +32,11 @@ as user turns. Inspect the result and take any required action. A command
 starting or finishing, or a check on an unchanged PR, needs no progress
 message or local recap. Report material changes under your role's reporting rules.
 
+After an uneventful scheduled round, finish with an empty final response.
+If Antigravity ACP rejects the empty response because it requires text or a
+tool call, use a single newline as the final response. The round has already
+run, so only the final response needs retrying.
+
 ## Provider switch in a thread
 
 The user can switch a T3 Code thread to another provider in place (for
