@@ -485,6 +485,23 @@ Runs from the schedule in "Coordinator start", step 5, and whenever you resume.
 7. Apply [Reporting to the user](#reporting-to-the-user). If the round found
    nothing reportable, finish quietly.
 
+### Idle worktrees
+
+At the end of an assignment, the owner fetches the project base (usually
+`git fetch origin` for `origin/main`). Once its dedicated worktree is clean,
+all work is pushed and the task is finished, park it at that commit. On the
+base branch use `git merge --ff-only origin/main`; on a finished task branch
+use `git switch --detach origin/main` to preserve its tip. Substitute the
+configured remote and base branch where they differ.
+
+Periodic refresh during standby is optional. To enable it, add
+`--refresh-idle-worktrees` to the scheduled `coordinator.py round` command.
+The script fetches the project base from its configured remote (default `origin`)
+and fast-forwards eligible
+worktrees without waking their owners. It skips shared roster paths, task
+branches, dirty trees and Git operations in progress. A divergent HEAD or
+failed fetch is reported in the round.
+
 ## When your work is done
 
 Go idle when no work can move: every member is done, has left, is idle (a

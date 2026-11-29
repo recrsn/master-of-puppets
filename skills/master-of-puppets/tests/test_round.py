@@ -4,11 +4,14 @@ Runs in its own empty MACHINE_LEASE_DIR; nothing calls GitHub or sends a message
 import importlib
 import io
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
 import warnings
 from contextlib import redirect_stdout
+from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
 
@@ -43,6 +46,59 @@ class Round(unittest.TestCase):
         last = out.getvalue().strip().splitlines()[-1]
         self.assertTrue(last.startswith("ROUND INCOMPLETE — not checked: prs (exit 3)"), last)
 
+
+    def test_optional_idle_refresh_updates_only_parked_worktrees(self):
+        source = Path(self.tmp.name, "origin")
+        clone = Path(self.tmp.name, "clone")
+
+        def git(*args):
+            return subprocess.check_output(["git", *map(str, args)], text=True,
+                                           stderr=subprocess.STDOUT).strip()
+
+        git("init", "-b", "trunk", source)
+        def commit():
+            git("-C", source, "-c", "user.name=Test", "-c", "user.email=test@example.com",
+                "commit", "--allow-empty", "-m", "advance")
+
+        commit()
+        git("clone", "--origin", "upstream", source, clone)
+        old = git("-C", clone, "rev-parse", "HEAD")
+        paths = {"base": clone}
+        for name in ("parked", "dirty", "active", "shared", "feature", "busy", "diverged"):
+            paths[name] = Path(self.tmp.name, name)
+            branch = ["-b", name] if name == "feature" else ["--detach"]
+            git("-C", clone, "worktree", "add", *branch, paths[name], old)
+        dirty = paths["dirty"] / "unfinished"
+        dirty.write_text("keep")
+        merge_head = Path(git("-C", paths["busy"], "rev-parse", "--absolute-git-dir")) / "MERGE_HEAD"
+        merge_head.write_text(old + "\n")
+        git("-C", paths["diverged"], "-c", "user.name=Test", "-c", "user.email=test@example.com",
+            "commit", "--allow-empty", "-m", "local only")
+        local = git("-C", paths["diverged"], "rev-parse", "HEAD")
+        key, root = self.m.project_key(str(clone))
+        project = self.m.load_project(key, root)
+        project["baseBranch"] = "trunk"
+        self.m.save_project(project)
+        roster = self.m.load_roster()
+        roster["members"]["a"] = [{"name": n, "worktree": str(p), "status": "active" if n == "active" else "idle"}
+                                  for n, p in paths.items()]
+        roster["members"]["b"] = [{"name": "peer", "worktree": str(paths["shared"]), "status": "active"}]
+        self.m.save_roster(roster)
+        commit()
+        new = git("-C", source, "rev-parse", "HEAD")
+
+        with patch.object(self.c, "round_sessions", return_value=0), \
+                patch.object(self.c, "round_prs", return_value=0), redirect_stdout(io.StringIO()):
+            self.assertEqual(self.c.main(["round"]), 0)
+            self.assertEqual(git("-C", clone, "rev-parse", "HEAD"), old)
+            self.assertEqual(self.c.main(["round", "--refresh-idle-worktrees"]), 1)  # diverged
+
+        for name, path in paths.items():
+            expected = {"base": new, "parked": new, "diverged": local}.get(name, old)
+            self.assertEqual(git("-C", path, "rev-parse", "HEAD"), expected, name)
+        self.assertEqual(dirty.read_text(), "keep")
+        self.assertTrue(merge_head.exists())
+        self.assertEqual(self.m.load_roster()["members"], roster["members"])
 
     def test_active_only_leaves_paused_members_out(self):
         roster = self.m.load_roster()

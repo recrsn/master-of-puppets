@@ -328,7 +328,7 @@ Shared records (read-only; puppet.py has them too)
        newest runs of the release workflow, and whether one is still going. Both only read;
        neither dispatches a release, a deploy or a gate approval. Whether a checkpoint is still
        pending in prod is not on GitHub: check it where your release process records it
-  round [--focus] [--pr N ...] [--status] [--stale-minutes 30] [--stream-minutes 60] [--open [--open-hours 24]] [--release-repo R [--release-workflow FILE]] [--timeout 60]
+  round [--refresh-idle-worktrees] [--focus] [--pr N ...] [--status] [--stale-minutes 30] [--stream-minutes 60] [--open [--open-hours 24]] [--release-repo R [--release-workflow FILE]] [--timeout 60]
        one call per heartbeat round: heartbeat, C's leases (held, expired, queued with position,
        the head of each class), members silent for --stale-minutes, inbox lines to C since its
        last round, vote list, the pr digest of C's PRs and, with --release-repo, release state.
@@ -3302,6 +3302,83 @@ def round_sessions(me, active_only=False):
     return 0
 
 
+def idle_worktrees(me):
+    """Only this coordinator's idle members with an exclusively assigned worktree."""
+    owners = {}
+    for coord, members in load_roster()["members"].items():
+        for member in members:
+            if member.get("worktree") and member.get("status") != "done":
+                path = os.path.realpath(member["worktree"])
+                owners.setdefault(path, []).append((coord, member))
+    return {path: rows[0][1]["name"] for path, rows in owners.items()
+            if len(rows) == 1 and rows[0][0] == me and rows[0][1].get("status") == "idle"
+            and not any(other.startswith(path + os.sep) for other in owners)}
+
+
+def refresh_idle_worktrees(me, timeout):
+    """Fast-forward parked worktrees. Fetch outside the roster lock, then recheck ownership."""
+    fetched = {}
+    failed = False
+    deadline = time.monotonic() + timeout
+
+    for path, member in idle_worktrees(me).items():
+        def git(*args):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise subprocess.TimeoutExpired(args, timeout)
+            return subprocess.run(["git", "-C", path, *args], check=True, capture_output=True,
+                                  text=True, errors="replace", timeout=remaining,
+                                  env={**os.environ, "GIT_TERMINAL_PROMPT": "0"}).stdout.rstrip("\n")
+
+        try:
+            if os.path.realpath(git("rev-parse", "--show-toplevel")) != path:
+                print(f"{member}: skipped (path is not a worktree root)")
+                continue
+            key, _ = project_key(path)
+            base = load_project(key)["baseBranch"]
+            if git("rev-parse", "--abbrev-ref", "HEAD") not in ("HEAD", base):
+                print(f"{member}: skipped (task branch checked out)")
+                continue
+            remote = git("config", "--default", "origin", "--get", f"branch.{base}.remote")
+            source = (key, remote, base)
+            if source not in fetched:
+                ref = f"refs/remotes/{remote}/{base}"
+                git("fetch", "--no-tags", "--no-recurse-submodules", "--", remote, f"refs/heads/{base}:{ref}")
+                fetched[source] = git("rev-parse", "--verify", ref + "^{commit}")
+            target = fetched[source]
+            lock()
+            try:
+                if idle_worktrees(me).get(path) != member or git("rev-parse", "HEAD") == target:
+                    continue
+                git_dir = Path(git("rev-parse", "--absolute-git-dir"))
+                operations = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "BISECT_START",
+                              "rebase-apply", "rebase-merge", "sequencer")
+                if (git("rev-parse", "--abbrev-ref", "HEAD") not in ("HEAD", base)
+                        or any((git_dir / op).exists() for op in operations)
+                        or git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")):
+                    print(f"{member}: skipped (worktree is busy or changed)")
+                    continue
+                git("merge-base", "--is-ancestor", "HEAD", target)
+                git("merge", "--ff-only", "--no-autostash", "--no-overwrite-ignore", target)
+                if git("rev-parse", "HEAD") != target:
+                    print(f"{member}: HEAD did not reach {remote}/{base}")
+                    failed = True
+                else:
+                    print(f"{member}: advanced to {remote}/{base} {target[:12]}")
+            finally:
+                unlock()
+        except subprocess.CalledProcessError as exc:
+            detail = exc.stderr.strip() or f"git {exc.cmd[3]} failed"
+            if exc.cmd[3] == "merge-base" and exc.returncode == 1:
+                detail = "HEAD has commits outside the fetched base; leaving it in place"
+            print(f"{member}: {detail}")
+            failed = True
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            print(f"{member}: {exc}")
+            failed = True
+    return int(failed)
+
+
 def round_cmd(args):
     """One call per heartbeat round: heartbeat, C's leases, silent members, new inbox lines since the last
     round, open votes, the digest of C's PRs and the latest release run. Each section has its own timeout;
@@ -3321,6 +3398,8 @@ def round_cmd(args):
                 ("votes", lambda: main(["vote", "list"])), ("prs", lambda: round_prs(me, args.open, args.open_hours))]
     if args.release_repo:
         sections.append(("release", lambda: release_state(args.release_repo, args.release_workflow)))
+    if args.refresh_idle_worktrees:
+        sections.append(("idle worktrees", lambda: refresh_idle_worktrees(me, args.timeout)))
     worst, missed = 0, []
     version_warning()
     for label, fn in sections:
@@ -3328,7 +3407,7 @@ def round_cmd(args):
         print(f"== {label}{'' if not code else f' (exit {code})'}")
         if out:
             print(out)
-        if code in (124,) or (code and label in ("heartbeat", "prs", "release")):
+        if code in (124,) or (code and label in ("heartbeat", "prs", "release", "idle worktrees")):
             worst = 1
             missed.append(f"{label} ({'timed out' if code == 124 else f'exit {code}'})")
     if missed:  # a long round hides a failed section in its middle
@@ -4781,6 +4860,8 @@ def main(argv=None):
     rls.add_argument("--runs", type=int, default=3)
     rd = sub.add_parser("round", help="one call per heartbeat round: heartbeat, leases, silent members, inbox, votes, PRs, release")
     rd.set_defaults(_self=("coordinator",))
+    rd.add_argument("--refresh-idle-worktrees", action="store_true",
+                    help="fast-forward clean, parked idle worktrees to the fetched project base")
     rd.add_argument("--focus")
     rd.add_argument("--pr", type=int, nargs="+", action="extend")
     rd.add_argument("--status", choices=("active", "idle"))
