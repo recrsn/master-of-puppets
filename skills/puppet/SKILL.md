@@ -395,7 +395,9 @@ Your work is done when every PR of your task is MERGED, or the user drops the
 task. Then stop your services and release any lease.
 
 **Long-running member** (your JOIN said `long-running`): when your assignment
-finishes, send your coordinator
+finishes, park your dedicated worktree on the freshly fetched remote main
+commit as described in [Idle worktrees](../master-of-puppets/SKILL.md#idle-worktrees).
+Preserve the finished task branch. Then send your coordinator
 `IDLE — <name> — <what wakes you>`, for example `IDLE — gw — a new question
 from the user`. A standby note in your own thread leaves your roster status active.
 Wait for the coordinator’s IDLE reply. The coordinator checks that every PR of yours is MERGED or
@@ -406,6 +408,8 @@ CLOSED, your tree is clean and pushed, and you hold no lease or queue entry.
 - `IDLE NOT ACCEPTED — <reason>`: you stay active. Do what the reason names.
 - Any direction from the coordinator, or new work from the user, wakes you.
   Send `UPDATE` with the new task and phase; that makes you active again.
+  Fetch again before starting the next task so its branch starts at current
+  remote main, unless the assignment specifies another base.
 - LEAVE only when the user tells you to. Then follow the steps below.
 
 **Ephemeral member**: send `LEAVE — <name>`.
