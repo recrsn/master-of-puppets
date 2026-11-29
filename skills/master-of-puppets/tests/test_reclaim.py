@@ -71,6 +71,20 @@ class Reclaim(unittest.TestCase):
     def held(self):
         return [h["id"] for h in self.m.load()[CLASS]]
 
+    def test_grant_retry_confirms_only_own_unexpired_hold_without_extending_it(self):
+        self.m.RUN.env = {"MOP_ACTOR": "a"}
+        self.hold("current", -5)
+        self.hold("expired", 1)
+        self.hold("foreign", -5)
+        state = self.m.load()
+        state[CLASS][-1]["coordinator"] = "b"
+        self.m.save(state, self.m.load_machine())
+        before = self.m.load()
+        for lease, code in (("current", 0), ("expired", 3), ("foreign", 3), ("missing", 3)):
+            with self.subTest(lease=lease):
+                self.assertEqual(self.c.main(["grant", "--id", lease]), code)
+        self.assertEqual(self.m.load(), before)
+
     def test_manual_grant_does_not_recreate_request_withdrawn_during_host_check(self):
         self.m.RUN.env = {"MOP_ACTOR": "a"}
         state = self.m.load()
