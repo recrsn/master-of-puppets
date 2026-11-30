@@ -490,7 +490,7 @@ def project_key(root):
     out = subprocess.run(["git", "-C", root, "rev-parse", "--git-common-dir"], capture_output=True, text=True)
     base = root
     if out.returncode == 0 and out.stdout.strip():
-        common = os.path.normpath(os.path.join(root, out.stdout.strip()))
+        common = os.path.realpath(os.path.join(root, out.stdout.strip()))
         base = os.path.dirname(common) if os.path.basename(common) == ".git" else common
     slug = re.sub(r"[^a-z0-9]+", "-", os.path.basename(base).lower()).strip("-") or "project"
     return f"{slug}-{hashlib.sha256(base.encode()).hexdigest()[:6]}", base
