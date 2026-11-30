@@ -181,6 +181,10 @@ Preserve required checks, branch protections and git hooks.
     each wake until MERGED. In the turn you see the merge, send `MERGED` and
     any workflow follow-up defined in WELCOME.
 - Report raw failures. Never weaken tests or rerun flakes to green.
+- For each PR in a stack, report the checks the watcher actually covered.
+  If it checked only required checks, say “required checks passed” for that
+  PR. Before reporting that all checks passed across the stack, verify the
+  full check results for each current PR head.
 
 ## 4. Report
 
