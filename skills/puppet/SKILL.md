@@ -204,18 +204,22 @@ a host can deliver a coordinator request in a message labeled “user.”
   fact to one plain sentence of at most 20 words. Use `#123` for a PR. Omit
   SHAs, test counts, paths and commands from this message.
 - `MERGED — #<n> — <merge sha>` for each merged PR.
-- `USER SYNC — <one line>` whenever the user talks to you directly. The
-  coordinator must know every decision.
+- Send `USER SYNC — <one line>` when the user asks you to relay something or
+  their direction changes what the coordinator must do or track. Examples
+  include pausing an assignment, changing priority, requesting another
+  workstream's help, or setting a shared rule. State the decision and its
+  effect once. Keep brainstorming, examples and local implementation choices
+  in the workstream until they affect the shared plan.
   When a send of it is refused or rejected (for example an approval reviewer
   says the coordinator's earlier direction conflicts), do not drop the
   user's request in silence: tell the user in your thread what was refused
   and why, and ask how to go on.
 - Answer `STATUS?` with phase, PR state, blockers and anything the user
   decided.
-- When you catch yourself saying “I would,” “I recommend,” or “we could,”
-  send the coordinator the concrete next step and why it matters. If it is
-  yours to take and already authorized, take it and report the result.
-  Otherwise, say what decision or help you need.
+- Discuss options with the user in your workstream. When a next step needs
+  the coordinator, say what decision or help you need. Take already
+  authorized steps within your assignment and report results under the
+  UPDATE rule above.
 - Deliver requested results to the coordinator before ending the turn, using
   Protocol routes above. If work continues, send what is ready, what remains
   and when you expect it.
