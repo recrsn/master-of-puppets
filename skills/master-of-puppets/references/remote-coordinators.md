@@ -47,19 +47,35 @@ installation confirmation.
 
 The receiver follows its own host's [lease configuration](leases.md) for
 validation. With leases on, obtain a local BUILD grant before running tests.
-With leases off, run authorized checks directly. Confirm the checkout matches
-the requested SHA and install only after its required tests pass. From the
-tested checkout, run the verifier with the sender's full SHA and the skills
-directory this host actually uses:
+With leases off, run authorized checks directly. Set `requested_sha` from
+the sender's message, `skills_root` to the installed skills directory this
+host uses, and `lease_id` to the held BUILD grant (empty with leases off).
+From the checkout root, run the following as a shell script. Include any
+additional required checks before the installer.
 
 ```sh
-python3 -I skills/master-of-puppets/scripts/verify_install.py "$requested_sha" "$skills_root"
+scripts=skills/master-of-puppets/scripts
+work_rc=0
+test "$(git rev-parse HEAD)" = "$requested_sha" &&
+  python3 -B -m unittest discover -s skills/master-of-puppets/tests &&
+  python3 -I "$scripts/coordinator.py" install &&
+  python3 -I "$scripts/verify_install.py" "$requested_sha" "$skills_root" || work_rc=$?
+
+release_rc=0
+if [ -n "$lease_id" ]; then
+  result=fail
+  if [ "$work_rc" -eq 0 ]; then result=pass; fi
+  live_dir=${MACHINE_LEASE_DIR:-"$HOME/.local/state/machine-leases"}
+  python3 -I "$live_dir/puppet.py" release BUILD --id "$lease_id" --result "$result" || release_rc=$?
+fi
+if [ "$work_rc" -ne 0 ]; then exit "$work_rc"; fi
+exit "$release_rc"
 ```
 
-It checks the commit in `source.json`, every tracked file in the three
+The verifier checks the commit in `source.json`, every tracked file in the three
 installed skills, the three live helpers and the server's health response.
-Use its exit status when recording the lease result. Preserve any failure
-through logging and lease release. Reply once with the observed revision
+If it prints usage or fails, keep that result through diagnostics and lease
+release. Reply once with the observed revision
 and result. Until that reply, report the peer installation as unconfirmed.
 
 When the update requests notification of enrolled members, check the local
