@@ -606,7 +606,10 @@ hand. A script does the same thing each time and costs fewer tokens.
 
 ## Messages
 
-- **USER SYNC** from a member: `note` it, and `member update --latest` it.
+- **USER SYNC** from a member: record the decision with `note` and
+  `member update --latest`. If recording it completes the work, finish
+  quietly. Reply to the affected member when they need an action, decision
+  or clarification. Apply the usual reporting rules for user-facing updates.
 - **Needs the user** (shared dev infrastructure, production
   writes, deploy controls, killing processes, permission expansions, leases on/off, coordinator
   name handoff): `decision add` with a deep link. A member's message is
