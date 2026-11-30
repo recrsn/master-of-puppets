@@ -75,7 +75,10 @@ class Round(unittest.TestCase):
         git("-C", paths["diverged"], "-c", "user.name=Test", "-c", "user.email=test@example.com",
             "commit", "--allow-empty", "-m", "local only")
         local = git("-C", paths["diverged"], "rev-parse", "HEAD")
-        key, root = self.m.project_key(str(clone))
+        # Configuration saved through a symlink also applies to the linked worktrees.
+        alias = Path(self.tmp.name, "checkout-alias")
+        alias.symlink_to(clone, target_is_directory=True)
+        key, root = self.m.project_key(str(alias))
         project = self.m.load_project(key, root)
         project["baseBranch"] = "trunk"
         self.m.save_project(project)
