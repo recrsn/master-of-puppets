@@ -6,6 +6,8 @@ import importlib
 import io
 import contextlib
 import os
+from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -83,6 +85,28 @@ class Rollback(unittest.TestCase):
         self.assertEqual(code, 3)
         self.assertIn("refused", buf.getvalue())
         self.assertEqual(self.m.read_json(self.m.SOURCE)["commit"], self.new)
+
+    def test_verifier_rejects_stale_installed_role_text(self):
+        skills = Path(self.repo, "skills")
+        scripts = skills / "master-of-puppets" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("moplib.py", "verify_install.py"):
+            shutil.copy(Path(SCRIPTS, name), scripts / name)
+        role = skills / "puppet" / "SKILL.md"
+        role.parent.mkdir()
+        role.write_text("updated instructions")
+        self.git("add", "skills")
+        self.installed(self.commit("with verifier"))
+        installed_root = Path(self.tmp.name, "installed")
+        shutil.copytree(skills, installed_root)
+        stale = installed_root / "puppet" / "SKILL.md"
+        stale.write_text("old instructions")
+
+        result = subprocess.run([sys.executable, "-I", scripts / "verify_install.py",
+                                 self.git("rev-parse", "HEAD"), installed_root],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(stale), result.stderr)
 
 if __name__ == "__main__":
     unittest.main()

@@ -48,13 +48,19 @@ installation confirmation.
 The receiver follows its own host's [lease configuration](leases.md) for
 validation. With leases on, obtain a local BUILD grant before running tests.
 With leases off, run authorized checks directly. Confirm the checkout matches
-the requested SHA and install only after its required tests pass. Read the
-installed commit from `source.json`, compare the live helpers with that
-commit's files, and check server health. Report success only when the
-installed commit matches the request and every check passes. Preserve the
-first failure through logging and lease release, then reply once with the
-observed revision and result. Until that reply, report the peer installation
-as unconfirmed.
+the requested SHA and install only after its required tests pass. From the
+tested checkout, run the verifier with the sender's full SHA and the skills
+directory this host actually uses:
+
+```sh
+python3 -I skills/master-of-puppets/scripts/verify_install.py "$requested_sha" "$skills_root"
+```
+
+It checks the commit in `source.json`, every tracked file in the three
+installed skills, the three live helpers and the server's health response.
+Use its exit status when recording the lease result. Preserve any failure
+through logging and lease release. Reply once with the observed revision
+and result. Until that reply, report the peer installation as unconfirmed.
 
 When the update requests notification of enrolled members, check the local
 roster and send the change to each intended recipient, including idle owners.
