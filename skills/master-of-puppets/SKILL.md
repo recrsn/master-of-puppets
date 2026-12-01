@@ -403,7 +403,14 @@ message and prints your host's app route to send it by; send it there.
    change beyond those requirements returns to step 2. Keep PAUSE and the
    separate approval path in force when applicable.
 5. **On MERGED**, confirm with `coordinator.py pr <n>`, then `note` the merge
-   SHA. Retarget the next PR to the configured base if needed
+   SHA. For each production-shipping PR, match the owner's explicit
+   `DEPLOY REQUEST` to the PR URL and merge SHA. If it is missing or
+   incomplete, ask the owner for the request or missing fields in the same
+   turn. Record the request and coordinate the normal release train subject
+   to its ordering and gates, or record why it is deferred. Apply the project’s
+   policy to partial rollouts. See the
+   [request fields](references/protocol.md#messages-members-send).
+   Retarget the next PR to the configured base if needed
    (`gh pr edit <next> --base <base>`). Send its owner `ACTIVE` to sync,
    resolve any conflicts and request verification of that PR. Never merge a
    stacked PR into its parent. At the top of the stack, drop finished PRs
