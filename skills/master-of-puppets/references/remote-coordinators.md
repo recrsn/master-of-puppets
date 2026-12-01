@@ -54,15 +54,28 @@ Fetch from the project's remote so the requested commit is available locally.
 From the clean installation checkout, fast-forward to that commit and check
 the resulting HEAD before testing. If the checkout has already advanced
 past it, report the current SHA so the sender can confirm which revision to
-install. Run the following as a shell script, including any additional
-required checks before the installer.
+install. After tests pass, update the three active role skills from the tested
+checkout. `coordinator.py install` updates the live helpers separately. The
+example below handles directory copies and links into the tested checkout.
+For skills managed by a package manager or links into another release, replace
+`refresh_roles` with the host's install or relink step for that exact checkout.
+Run the following as a shell script, including any additional required checks
+before installation.
 
 ```sh
 scripts=skills/master-of-puppets/scripts
+refresh_roles() {
+  for role in master-of-puppets puppet scout; do
+    dest="$skills_root/$role"
+    if [ "skills/$role" -ef "$dest" ]; then continue; fi
+    mkdir -p "$dest" && cp -R "skills/$role/." "$dest/" || return 1
+  done
+}
 work_rc=0
 git merge --ff-only "$requested_sha" &&
   test "$(git rev-parse HEAD)" = "$requested_sha" &&
   python3 -B -m unittest discover -s skills/master-of-puppets/tests &&
+  refresh_roles &&
   python3 -I "$scripts/coordinator.py" install &&
   python3 -I "$scripts/verify_install.py" "$requested_sha" "$skills_root" || work_rc=$?
 
