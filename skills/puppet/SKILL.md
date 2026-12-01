@@ -184,7 +184,10 @@ Preserve required checks, branch protections and git hooks.
 - For each PR in a stack, report the checks the watcher actually covered.
   If it checked only required checks, say “required checks passed” for that
   PR. Before reporting that all checks passed across the stack, verify the
-  full check results for each current PR head.
+  full check results for each current PR head. If an expected workflow is
+  missing from a PR’s check list, look up its run for that head in the CI
+  provider. Report its status alongside the checks that passed. If you
+  cannot establish its status, say which workflow is still unconfirmed.
 
 ## 4. Report
 
