@@ -178,8 +178,15 @@ Preserve required checks, branch protections and git hooks.
     Send the risk to the coordinator for separate explicit approval and
     follow the [manual approval rules](../master-of-puppets/references/rules.md).
   - An app watch may end at merge without a merged event. Check PR state at
-    each wake until MERGED. In the turn you see the merge, send `MERGED` and
-    any workflow follow-up defined in WELCOME.
+    each wake until MERGED. In the turn you see the merge, send `MERGED`.
+    For every PR that ships a production change, including each qualifying
+    PR in a stack, also send an explicit `DEPLOY REQUEST` to your coordinator
+    immediately. Use the [message fields](../master-of-puppets/references/protocol.md#messages-members-send)
+    and the normal release train. For a US/EU train, name the affected
+    regions (US, EU, or both). Even an EU-only change goes on the normal
+    train unless an operator explicitly authorizes a standalone EU release.
+    Identify unresolved gates in the request. Leave dispatch and gate
+    approvals to the release owner. Follow any additional instructions in WELCOME.
 - Report raw failures. Never weaken tests or rerun flakes to green.
 - For each PR in a stack, report the checks the watcher actually covered.
   If it checked only required checks, say “required checks passed” for that

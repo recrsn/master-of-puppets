@@ -22,6 +22,17 @@ gives the class and the targets when it enrolls the scout.
 Out of scope: member silence (the coordinator's heartbeat covers it), and
 memory or rule drift.
 
+For a compliance watch, compare each observed production-shipping merge with
+the owner's messages to its coordinator. Look for an explicit `DEPLOY REQUEST`
+in the merge turn matching the [required fields](protocol.md#messages-members-send).
+Check the full merge SHA against the commit on main and the services, regions,
+ordering and gates against the release scope. On a US/EU train, flag a
+standalone EU deployment lacking explicit operator authorization. An EU-only
+impact listed on a normal train request is valid. Report a missing or incomplete
+request to the owning coordinator with the PR, SHA and what is missing. If
+the message route is inaccessible, report a coverage gap. The scout stays
+read-only; the owner supplies the request.
+
 ## Permissions
 
 A scout is read only.

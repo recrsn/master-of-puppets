@@ -47,6 +47,7 @@ observed peak unless you tell me why the run is smaller.
 | `ALERT — <scout> — P0\|P1\|P2 — <fingerprint> — <line>` | `note` it and run `member update` (counts as a sign of life); act or find the owner; acknowledge with `note --text "ACK <fingerprint> ..."`. P0: to the user at once, quoted (`references/scouts.md`) |
 | `UPDATE — <scout> — <fingerprint> — <change>`, `GAP — <scout> — P1\|P2 — ...`, `DONE — <scout> — ...` | `note` and `member update`; a P1 GAP that blinds members is a host problem to fix or take to the user; after DONE, accept the scout's LEAVE (`leave --no-release-check`) |
 | `UPDATE — <name> — <phase> — <fact>` | `member update` |
+| `DEPLOY REQUEST — <PR URL> — <full merge SHA on main> — services: <affected services> — regions: <affected regions> — order: <dependencies or none> — gates: <DB/config prerequisites or none>` | The PR owner sends this with the merge report for every production-shipping PR. Verify the SHA on the project's main branch, record the request, and route it through the normal release train or defer with a reason. Key it by PR and merge SHA so duplicate deliveries refer to the same request. |
 | `VERIFY REQUEST — <member> — <PR URL> — head <sha> — stream <slug> todo <id>` | Follow [Draft verification](#draft-verification). The owner supplies the validation evidence for this draft head. |
 | `TASK REQUEST — <name> — <task> — <why> — PRs <n ...\|none>` | Only coordinators start top-level sessions. Decide; to run it, `enroll` it under you and start it (SKILL.md, "Members and tasks"); it answers to you |
 | `<KIND> REQUEST — <name> — <summary> — <details>` | A custom workflow request defined in `$MACHINE_LEASE_DIR/workflows/` ("Protocol extensions", below); handle it per the workflow file, or ask the user when it needs approval |
@@ -201,7 +202,7 @@ in the ledger; member messages need no shared inbox copy.
 Read the available queue pages and group related messages before responding.
 Read each group newest first to establish the current state; preserve earlier
 instructions, distinct requests and unresolved effects. A merge supersedes a CI
-progress update but may still require a deployment request. A recovered incident
+  progress update; a production-shipping merge also requires a DEPLOY REQUEST. A recovered incident
 can still have affected users. Check both before marking the group handled.
 
 For repeated verification requests, confirm the live PR head, scope, evidence
@@ -248,9 +249,9 @@ present machine or project workflow file in WELCOME; coordinators also read
 them at startup alongside `memory list`.
 
 - **Generic request subtype:** `<KIND> REQUEST — <name> — <summary> — <details>`
-  is the extensible request pattern. `TASK REQUEST` is the built-in concrete
-  subtype. A workflow file can define additional subtypes (for example a deploy
-  request, release gate request, or review request) with their trigger, fields
+  is the extensible request pattern. `TASK REQUEST` and `DEPLOY REQUEST` are
+  built in. A workflow file can define additional subtypes (for example a
+  release gate request or review request) with their trigger, fields
   and coordinator handling.
 - **Core limits still hold:** a workflow extension can add steps and request
   subtypes, but never weakens core skill rules (puppets still never start
