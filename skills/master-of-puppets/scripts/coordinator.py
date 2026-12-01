@@ -4538,7 +4538,25 @@ def renew_heartbeat(me):
         unlock()
 
 
+_watching = set()
+_watching_lock = threading.Lock()
+
+
 def watch_cmd(args):
+    """Each forwarded watch runs in a thread of the shared server."""
+    with _watching_lock:
+        if args.me in _watching:
+            print(f"watch already active for {args.me}")
+            return 0
+        _watching.add(args.me)
+    try:
+        return watch_stream(args)
+    finally:
+        with _watching_lock:
+            _watching.remove(args.me)
+
+
+def watch_stream(args):
     """One stream for coordinator me, every 2 s:
       INBOX FROM: TEXT   messages to me or to all (among them the server's AUTO-* and POOL-EXPIRED)
       HEAD ...           an entry of mine became the first ready entry of its class

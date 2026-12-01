@@ -167,7 +167,11 @@ Do this only on the user's word, or to get your own name back after a
    - `CLOUD <task> <member> <state>`: a change of a cloud task in
      `cloud-<slug>.txt`, every `<s>` seconds (default 180;
      `references/coderabbit-cloud.md`).
-   Arm it once and re-arm it when it ends. It survives a server restart on
+   Arm it once and re-arm it when it ends. A cleared host task handle can
+   leave the watcher running. If `watch` reports that a watcher is already
+   active, use the existing stream. If its output is inaccessible, stop
+   that coordinator's old watcher client before starting a replacement.
+   It survives a server restart on
    its own. Auto acquire and pool upkeep run inside the server; there is
    nothing else to arm.
 5. Schedule the heartbeat round (required) with your host's scheduler (the

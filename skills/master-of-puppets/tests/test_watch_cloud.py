@@ -6,7 +6,9 @@ import io
 import os
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 import warnings
 from contextlib import redirect_stdout
 
@@ -48,6 +50,27 @@ class WatchCloud(unittest.TestCase):
         self.assertEqual(self.cycle(), [])  # a new watch: nothing changed
         self.state["t1"] = "done"
         self.assertEqual(self.cycle(), ["CLOUD t1 w1 done"])
+
+    def test_watch_admission_is_per_coordinator_and_released_on_exit(self):
+        first = SimpleNamespace(me="first")
+        second = SimpleNamespace(me="second")
+        started = []
+
+        def run(args):
+            started.append(args.me)
+            if args is first:
+                with redirect_stdout(io.StringIO()) as output:
+                    self.assertEqual(self.c.watch_cmd(first), 0)
+                self.assertIn("already active", output.getvalue())
+                self.assertEqual(self.c.watch_cmd(second), 0)
+                raise Stop()
+            return 0
+
+        with patch.object(self.c, "watch_stream", side_effect=run):
+            for _ in range(2):
+                with self.assertRaises(Stop):
+                    self.c.watch_cmd(first)
+        self.assertEqual(started, ["first", "second", "first", "second"])
 
 
 if __name__ == "__main__":
