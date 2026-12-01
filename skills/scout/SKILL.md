@@ -56,6 +56,11 @@ never removes a rule in section 4, except where section 4 names the exception.
 When one seems to conflict with section 4, follow section 4 and ask your
 coordinator.
 
+Apply relevant rule broadcasts to your next watch or report. Routine rule
+additions, updates and removals finish quietly, including in local chat.
+Reply when the change blocks your watch, requires a report, or explicitly
+asks for acknowledgment.
+
 While you wait, tick and record (section 2), but send nothing. When no
 WELCOME comes within 2 ticks, look up the route again (protocol.md, "Routes")
 and send SCOUT JOIN once more. After a second miss, tell the user.
