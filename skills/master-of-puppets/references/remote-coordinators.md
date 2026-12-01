@@ -50,13 +50,18 @@ validation. With leases on, obtain a local BUILD grant before running tests.
 With leases off, run authorized checks directly. Set `requested_sha` from
 the sender's message, `skills_root` to the installed skills directory this
 host uses, and `lease_id` to the held BUILD grant (empty with leases off).
-From the checkout root, run the following as a shell script. Include any
-additional required checks before the installer.
+Fetch from the project's remote so the requested commit is available locally.
+From the clean installation checkout, fast-forward to that commit and check
+the resulting HEAD before testing. If the checkout has already advanced
+past it, report the current SHA so the sender can confirm which revision to
+install. Run the following as a shell script, including any additional
+required checks before the installer.
 
 ```sh
 scripts=skills/master-of-puppets/scripts
 work_rc=0
-test "$(git rev-parse HEAD)" = "$requested_sha" &&
+git merge --ff-only "$requested_sha" &&
+  test "$(git rev-parse HEAD)" = "$requested_sha" &&
   python3 -B -m unittest discover -s skills/master-of-puppets/tests &&
   python3 -I "$scripts/coordinator.py" install &&
   python3 -I "$scripts/verify_install.py" "$requested_sha" "$skills_root" || work_rc=$?
