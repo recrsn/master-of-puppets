@@ -493,19 +493,29 @@ The budgets predict; the host check observes. Both must pass, and
    Start `--holder` with the task id (the dashboard matches on it, and the
    entry takes that task's priority).
 2. When that entry is the first ready one (`watch` prints
-   `HEAD <CLASS> <id>` for your entries), run `coordinator.py acquire ... --measure`.
-   It runs the host check itself (about 25 s), then checks the queue, slot cap,
-   settle time, max minutes, size and both budgets again under the lock.
-   `--measure` starts `measure-peak` for the lease; the granted commands come
-   from the queue entry (or `--commands`) and show in `status --brief` and on
-   the dashboard.
-3. Read the exit code:
+   `HEAD <CLASS> <id>` for your entries), run `coordinator.py grant --id <id>`.
+   This uses the recorded request. For a local build it checks the host
+   (about 25 s), rechecks admission under the lock and starts peak
+   measurement on success. Pool classes use their resource admission checks.
+   The granted commands appear in `status --brief` and on the dashboard.
+3. Wait for the command to finish before sending LEASE GRANTED. The initial
+   `granting` line means admission checks are underway. Read the exit code:
    - 0: send LEASE GRANTED with the lease id, worktree, recorded commands,
      expiry and release command. The member starts only after its own
      `await-grant` succeeds for that lease and the worktree matches the run.
      If its sandbox blocks the helper, restore helper access before it starts.
-   - 2: the run is over the class limit. Split it (above).
-   - 3: another entry is ahead, the class is at its slot cap, `settling`
+   - 2: split a run that exceeds the class limit. For missing minutes or
+     worktree, ask the member to complete the request.
+   - 3 with `request changed or left the queue`, or 8 with a pool
+     `resource_error` saying the request changed or left during assignment:
+     check `coordinator.py status`
+     for that class and id. An automatic grant may have won the race. Send
+     LEASE GRANTED only if the current holder, coordinator, worktree and
+     commands match the request and the lease is unexpired. If the request
+     changed, review its new details. If it disappeared, check `events --id <id>`
+     for a withdrawal or release before taking further action.
+   - 3 with a capacity or admission refusal: another entry is ahead,
+     the class is at its slot cap, `settling`
      (another class's grant settles this one, for example BUILD for 60 s after
      an E2E grant), or `admission_hold` (below). Keep it queued and retry after
      that time, or on the hold's `admission clear` event.
