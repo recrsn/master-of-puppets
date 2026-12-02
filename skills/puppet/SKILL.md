@@ -419,7 +419,12 @@ task is not a session and has no enrollment line. Before you start one, read
 
 For either a planned goal or a promotion, confirm the brief records a measured
 production baseline, a numeric target with units and direction, and the live
-query or signal that verifies it. Keep a checklist or migration with no such
+query or signal that verifies it. Check your own session's formal Goal for
+these three fields. If absent, set it with the host goal action, or persist a
+structured Goal contract in this session when that action is unavailable.
+Keep it current after a user-approved adjustment. Use the model selected by the user or project, otherwise inherit the host default.
+
+Keep a checklist or migration with no such
 outcome in the standing workstream or an ephemeral task.
 
 For a planned goal, join a new dedicated `Goal: <short goal name>` thread as

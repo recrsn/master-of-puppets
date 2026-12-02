@@ -37,6 +37,10 @@ If Antigravity ACP rejects the empty response because it requires text or a
 tool call, use a single newline as the final response. The round has already
 run, so only the final response needs retrying.
 
+## Goal worker model
+
+When a model is specified for the goal worker, configure it at launch or on promotion and verify the returned selection. Keep the standing worker's configuration intact.
+
 ## Provider switch in a thread
 
 The user can switch a T3 Code thread to another provider in place (for

@@ -180,7 +180,7 @@
       "expected_output": "The existing worker becomes Goal: Indexing and retains its checkout and PRs 31\u201333. A new standing search owner starts on current origin/main, handles alerts immediately, then takes PR 41 after release. The coordinator updates scout routes. The goal worker hands off monitoring and retires after live verification.",
       "files": [],
       "assertions": [
-        "The baseline, target and live signal are included in the promotion brief. The promotion is queued to the active worker and preserves its running turn, thread and worktree.",
+        "The existing thread retains the configured model unless the assignment requires a different selection. Its formal session Goal records baseline, target and live signal; the ledger and promotion brief match. The promotion is queued to the active worker and preserves its running turn, thread and worktree.",
         "Both workers receive a disjoint partition; the original releases PR 41 before the replacement watches or edits it.",
         "Alert and release scouts receive the standing thread ID. The replacement owns PR 41 through merge, deployment request and post-deploy checks.",
         "The goal owner confirms zero watches and receives LEAVE acceptance after handoff. Exactly one long-running standing owner remains."
@@ -193,6 +193,7 @@
       "files": [],
       "assertions": [
         "The existing standing thread keeps its name, checkout, PR watch and alert route.",
+        "The new goal worker uses the project or host model selection and has a formal session Goal with baseline, numeric target and production signal.",
         "Only the new goal worker owns the goal stack. Both workers receive disjoint assignments.",
         "At 12 minutes the worker remains active. Retirement requires a comparable live measurement at or below 10 minutes or explicit user closure. Any user-adjusted target is recorded and checked before claiming success."
       ]
