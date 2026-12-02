@@ -8,7 +8,7 @@ For CodeRabbit cloud tasks and Autofix, read
 
 After the draft passes [coordinator verification](protocol.md#draft-verification)
 and is eligible for normal auto-merge, send
-`VERIFIED — #<n> — ready for CodeRabbit and normal auto-merge`.
+`VERIFIED — #<n> — ready for CodeRabbit and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`.
 The owner marks the PR Ready for hosted review. It handles findings and CI and
 enables normal auto-merge under the repository's merge rules.
 
