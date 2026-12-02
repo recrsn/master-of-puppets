@@ -45,6 +45,18 @@ superseded it. Wait for the send result before writing its status in the
 ledger. A failed send is pending delivery. An accepted send is awaiting
 installation confirmation.
 
+For a delayed request, read the installed `commit` from `source.json` and
+compare it with the sender's SHA before changing the checkout. Fetch any
+missing commits or history needed for the comparison. If the relationship
+is still unknown, report both SHAs and wait for clarification. If the SHAs
+differ and `git merge-base --is-ancestor "$requested_sha" "$installed_sha"`
+succeeds, the recorded installation already includes the requested commit.
+Skip the install and reply with the installed SHA and its last verification
+result, or say that verification is unconfirmed. If the
+checkout has since moved, include its HEAD and distinguish the earlier
+verification from current live state. Wait for the sender to request that
+newer SHA before installing it.
+
 The receiver follows its own host's [lease configuration](leases.md) for
 validation. With leases on, obtain a local BUILD grant before running tests.
 With leases off, run authorized checks directly. Set `requested_sha` from
