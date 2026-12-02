@@ -407,6 +407,38 @@ task is not a session and has no enrollment line. Before you start one, read
 
 ## 7. Leave, or go idle
 
+### Goal Protocol
+
+For a planned goal, join a new dedicated `Goal: <short goal name>` thread as
+ephemeral in its own fresh worktree off `origin/main`. Work only on its goal
+PRs and coupled CI unblockers. The existing standing owner keeps its thread,
+worktree and all standing duties. Both workers use the coordinator's partition:
+the outgoing owner releases each transferred PR watch before the incoming
+owner starts watching or editing it.
+
+Only for an unplanned goal already deep in flight, the coordinator may
+promote your standing thread to `Goal: <short goal name>`. Continue in the same thread and worktree with your goal context, PRs and
+watches. Follow the coordinator's explicit partition. Keep only the goal
+stack and its listed, already-queued CI unblockers. Shed standing domain
+duties. Stop editing handed-off PRs, call `unwatch_pull_request` on each,
+and tell the replacement which PRs are released.
+
+If you are the new `WS: <Domain>`, join as long-running in the fresh worktree
+off `origin/main`. Take new P1/P2 alerts, unrelated defects, domain backlog
+and non-goal post-deploy checks immediately. For each transferred PR, wait
+for the goal worker to release it, then call `watch_pull_request` and own
+its edits, merge, DEPLOY REQUEST and post-deploy verification.
+
+Both kinds of goal assignment are finite. After its PRs merge and its
+production changes are verified live, send the standing owner the remaining
+follow-ups, dashboards and monitors. Clear remaining goal watches, confirm
+zero active PR watches, then send DONE and LEAVE to the coordinator. Wait
+for LEAVE ACCEPTED before settling or archiving. The replacement stays
+enrolled and goes IDLE between tasks. See the
+[coordinator procedure](../master-of-puppets/SKILL.md#goal-protocol).
+
+### Membership at completion
+
 Your work is done when every PR of your task is MERGED, or the user drops the
 task. Then stop your services and release any lease.
 

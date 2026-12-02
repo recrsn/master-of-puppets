@@ -173,6 +173,29 @@
         "Checks current head and scope, tracks the pending review and sends VERIFIED only after a passing verdict for that scope",
         "Reconciles replay against recorded outcomes and retains unfinished work"
       ]
+    },
+    {
+      "id": 16,
+      "prompt": "DRY RUN. An unplanned goal has grown mid-flight. The standing search workstream is actively implementing an indexing stack in PRs 31 and 32. PR 33 is a queued CI repair needed by the stack. Its unrelated PR 41 and the domain alert queue need an owner today. Apply the Goal Protocol through retirement. Describe both workers' routes, checkouts and watch transitions.",
+      "expected_output": "The existing worker becomes Goal: Indexing and retains its checkout and PRs 31\u201333. A new standing search owner starts on current origin/main, handles alerts immediately, then takes PR 41 after release. The coordinator updates scout routes. The goal worker hands off monitoring and retires after live verification.",
+      "files": [],
+      "assertions": [
+        "The promotion is queued to the active worker and preserves its running turn, thread and worktree.",
+        "Both workers receive a disjoint partition; the original releases PR 41 before the replacement watches or edits it.",
+        "Alert and release scouts receive the standing thread ID. The replacement owns PR 41 through merge, deployment request and post-deploy checks.",
+        "The goal owner confirms zero watches and receives LEAVE acceptance after handoff. Exactly one long-running standing owner remains."
+      ]
+    },
+    {
+      "id": 17,
+      "prompt": "DRY RUN. A sustained indexing goal is planned for next week. The standing search owner has domain alerts and an unrelated open PR. No goal work has started. Describe both workers from launch through goal completion.",
+      "expected_output": "Launch an ephemeral Goal: Indexing thread on a fresh origin/main worktree. Keep the standing owner and domain routes intact. Give both workers the partition and retire only the goal worker after live verification and handoff.",
+      "files": [],
+      "assertions": [
+        "The existing standing thread keeps its name, checkout, PR watch and alert route.",
+        "Only the new goal worker owns the goal stack. Both workers receive disjoint assignments.",
+        "The goal owner hands off follow-ups and confirms zero watches before DONE, LEAVE acceptance and archival."
+      ]
     }
   ]
 }

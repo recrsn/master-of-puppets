@@ -215,7 +215,7 @@ Roster and members (coordinators write; members send messages, and request and r
        [--pr N ...] [--repo owner/repo] [--status] [--phase] [--kind] [--latest] [--session URL]
        [--stream SLUG] [--priority N] [--parent MEMBER]   (--stream "" clears it)
        [--role puppet|scout] [--target-class CLASS] [--targets TEXT] [--tick MIN] [--end TEXT]
-       [--life ephemeral|long-running]
+       [--life ephemeral|long-running] [--clear-prs (update only)]
        --life: from the JOIN. An ephemeral member LEAVEs when its task is done; a long-running one
        stays and goes idle between tasks (see idle). On an idle member, --status active, --task,
        --pr or --phase wakes it (status active)
@@ -5075,7 +5075,10 @@ def main(argv=None):
         mx.add_argument("--session-id")
         mx.add_argument("--worktree")
         mx.add_argument("--task")
-        mx.add_argument("--pr", type=int, nargs="+", action="extend", help="PR numbers, several allowed (--pr 1 2 or --pr 1 --pr 2); replaces the PR list")
+        prs = mx.add_mutually_exclusive_group()
+        prs.add_argument("--pr", type=int, nargs="+", action="extend", help="PR numbers, several allowed (--pr 1 2 or --pr 1 --pr 2); replaces the PR list")
+        if name == "update":
+            prs.add_argument("--clear-prs", dest="pr", action="store_const", const=[], help="clear the member's PR list after handing off its last PR")
         mx.add_argument("--repo", help="owner/repo for PR links; default: the worktree's GitHub origin")
         mx.add_argument("--status", choices=("pending", "active", "paused", "done"))
         mx.add_argument("--phase")
