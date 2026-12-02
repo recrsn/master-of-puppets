@@ -3,6 +3,7 @@ Run: python3 -I skills/master-of-puppets/tests/test_round.py
 Runs in its own empty MACHINE_LEASE_DIR; nothing calls GitHub or sends a message."""
 import importlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -45,6 +46,36 @@ class Round(unittest.TestCase):
         self.assertEqual(code, 1)
         last = out.getvalue().strip().splitlines()[-1]
         self.assertTrue(last.startswith("ROUND INCOMPLETE — not checked: prs (exit 3)"), last)
+
+    def test_helper_routes_on_a_legacy_roster(self):
+        def run(*args, cli=self.c):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(cli.main(list(args)), 0)
+            return output.getvalue()
+
+        roster = self.m.load_roster()
+        roster.pop("helpers")
+        self.m.save_roster(roster)
+        self.assertIn("no helpers", run("helper", "list"))
+        run("helper", "set", "--resource", " Issue_Search ", "--session", "local-thread")
+        run("helper", "set", "--resource", "Issue Search", "--session", "remote-thread",
+            "--environment-id", "peer", "--title", "Lookup", "--access", "read-only", "--notes", "read issues")
+        route = self.m.load_roster()["helpers"]["issue-search"]
+        self.assertEqual(route, dict(resource="issue-search", thread_id="remote-thread", title="Lookup",
+                                     environment_id="peer", access="read-only", notes="read issues"))
+        sys.modules.pop("puppet", None)
+        puppet = importlib.import_module("puppet")
+        self.assertIn("read issues", run("helper", "list", cli=puppet))
+        line = "issue-search -> Lookup (peer/remote-thread) [read-only]"
+        self.assertIn(line, run("status", "--brief"))
+        self.assertEqual(json.loads(run("status"))["helpers"], {"issue-search": route})
+        with patch.object(self.c, "round_sessions", return_value=0), patch.object(self.c, "round_prs", return_value=0):
+            self.assertIn(line, run("round"))
+        self.assertNotIn("remote-thread", run("member", "stale"))
+        self.assertEqual(self.m.load_roster()["members"], roster["members"])
+        run("helper", "remove", "--resource", "ISSUE-SEARCH")
+        self.assertIn("no helpers", run("helper", "list", cli=puppet))
 
 
     def test_optional_idle_refresh_updates_only_parked_worktrees(self):

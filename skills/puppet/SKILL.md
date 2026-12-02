@@ -50,6 +50,14 @@ session that should coordinate.
 
 ## 1. Find your coordinator
 
+When a task needs a capability you lack, run `puppet.py helper list`
+before asking a scout or the user. Send the specific request directly
+to the mapped thread in the listed environment. Respect its access scope:
+a read-only helper can retrieve information, and interactive authentication
+requires user authorization. If the route is unavailable or its scope does
+not cover the action, tell the coordinator what is missing. Keep ownership
+of the task, its PRs and any leases; the helper returns to idle after the call.
+
 - Your prompt starts with `MASTER-OF-PUPPETS ENROLLED — <coord> ...`: that
   coordinator. When the line names you as member `<name>`, use that name.
   Do not ask. Enrollment is mandatory: join before you do any other work,

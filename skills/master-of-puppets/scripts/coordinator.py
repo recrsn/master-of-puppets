@@ -78,6 +78,8 @@ Usage: python3 -I coordinator.py <command> ...
 
 Leases
   leases on|off                   machine-wide; only on the user's word
+  helper list | helper remove --resource R
+  helper set --resource R --session ID [--environment-id ID] [--title TITLE] [--access SCOPE] [--notes TEXT]
   status [--brief] | capacity
   wait CLASS --holder NAME --id ID [--minutes N] [--gib N] [--cpus N] [--commands TEXT] [--worktree P]
        [--prefer KEY=VALUE ...] [--resource NAME] [--min-free-gib N]   (pool classes)
@@ -437,7 +439,7 @@ from moplib import (
     class_names, project_key, load_project, save_project, class_peak, typical_minutes,
     suggested_minutes, over_limit, undersized, extend_lease, now, lock, unlock, log, note,
     load_roster, save_roster, live, asleep, load, save, budget, order, queue_entry,
-    say, deliver, notify, automerge_state, READS, memory_path, workflow_path, add_read_commands, pr_refs, gh_http, http_error,
+    say, deliver, notify, automerge_state, READS, memory_path, workflow_path, add_read_commands, helper_lines, pr_refs, gh_http, http_error,
     read_cmd, run, worktree_pids, drain, pool_spec, pool_env, pool_run, pool_info, find_resource, RESOURCE_NAME, parse_prefer, prefer_matches,
     set_state, stop_resource, begin_op, end_op, op_current, op_live, BUSY_STATES, POOL_STUCK_MINUTES, delete_claimed,
     mark_failed, health_run, host_hold, host_held, failed_restart, failed_restart_end, FAIL_DELETE, CLEAN_TIMEOUT, FIND_TIMEOUT, HEALTH_MIN_FREE_GIB, HEALTH_MIN_MEM_GIB,
@@ -3389,7 +3391,7 @@ def round_cmd(args):
     started = now().isoformat()
     hb = ["heartbeat"] + (["--focus", args.focus] if args.focus else []) + (["--pr", *map(str, args.pr)] if args.pr else []) \
         + (["--status", args.status] if args.status else [])
-    sections = [("heartbeat", lambda: main(hb)), ("leases", lambda: round_leases(me)),
+    sections = [("heartbeat", lambda: main(hb)), ("helpers", lambda: print("\n".join(helper_lines(load_roster()["helpers"])) or "no helpers registered")), ("leases", lambda: round_leases(me)),
                 (f"members silent {args.stale_minutes} min", lambda: round_stale(args.stale_minutes, args.open_hours if args.open else None,
                                                                                   me if args.active_only else None)),
                 ("sessions", lambda: round_sessions(me, args.active_only)),
@@ -5011,7 +5013,18 @@ def main(argv=None):
     m.add_argument("--no-direct", action="store_true", help="to coordinators: the inbox record only")
     me = sub.add_parser("memory")
     mesub = me.add_subparsers(dest="mcmd", required=True)
-    add_read_commands(sub, memory=mesub)
+    helpers = sub.add_parser("helper", help="manage on-demand resource routes").add_subparsers(dest="hcmd", required=True)
+    add_read_commands(sub, memory=mesub, helpers=helpers)
+    for op in ("set", "remove"):
+        h = helpers.add_parser(op)
+        h.set_defaults(_self=("coordinator",))
+        h.add_argument("--resource", required=True)
+        if op == "set":
+            h.add_argument("--session", required=True, help="destination thread or session ID")
+            h.add_argument("--environment-id", help="linked environment containing the destination")
+            h.add_argument("--title", default="")
+            h.add_argument("--access", default="unspecified")
+            h.add_argument("--notes", default="")
     export = mesub.add_parser("export")
     export.set_defaults(_self=("by",))
     export.add_argument("--scope", choices=("machine", "project", "all"))
@@ -5205,7 +5218,7 @@ def main(argv=None):
         if name and name not in registry():
             p.error(f"unknown lease class {name}; known: {', '.join(class_names())} (add one with config set-class)")
 
-    if args.cmd in READS and (args.cmd != "memory" or args.mcmd == "list"):
+    if args.cmd in READS and (args.cmd != "memory" or args.mcmd == "list") and (args.cmd != "helper" or args.hcmd == "list"):
         return read_cmd(args)
     if args.cmd == "send":
         return send_cmd(args)
@@ -5254,13 +5267,31 @@ def main(argv=None):
         if args.cmd == "vote":
             return vote_cmd(args)
         roster = load_roster()
+        if args.cmd == "helper":
+            resource = re.sub(r"[\s_]+", "-", args.resource.strip().lower())
+            if not resource or not any(c.isalnum() for c in resource):
+                p.error("give a resource name such as issue-search")
+            if args.hcmd == "remove":
+                roster["helpers"].pop(resource, None)
+            else:
+                if not args.session.strip():
+                    p.error("--session requires a destination ID")
+                roster["helpers"][resource] = {
+                    "resource": resource, "thread_id": args.session.strip(), "title": args.title,
+                    "environment_id": args.environment_id, "access": args.access, "notes": args.notes,
+                }
+            save_roster(roster)
+            return 0
         state = load()
         machine = load_machine()
         if args.cmd == "status":
             state["budget"] = budget(state, machine)
             if args.brief:
                 print(brief(state))
+                for line in helper_lines(roster["helpers"]):
+                    print(line)
             else:
+                state["helpers"] = roster["helpers"]
                 print(json.dumps(state, indent=1))
             return 0
         if args.cmd == "capacity":

@@ -206,6 +206,30 @@ Do this only on the user's word, or to get your own name back after a
 
 ## Members and tasks (coordinator only)
 
+### Resource helpers
+
+A helper is an on-demand thread for a capability its caller lacks. Before
+assigning an ad-hoc lookup to a scout or asking the user, run
+`coordinator.py helper list`. Send the bounded request directly to the
+registered thread, using its environment ID for a linked host. For example,
+a read-only message-search helper can retrieve a conversation; posting to
+it requires separate authorization. Request an interactive login only when
+the user has authorized that action. Registration records a route and scope;
+it grants no additional permissions.
+
+Use `coordinator.py helper set --resource issue-search --session <thread-id>
+--title "Issue lookup" --access read-only --notes "Search and read issues"`.
+Add `--environment-id <id>` for a remote destination. Set replaces the
+whole mapping; include the access scope and notes when changing destinations.
+Resource names are case-insensitive; spaces and underscores become hyphens.
+Remove a retired route with `helper remove --resource issue-search`.
+The host registry persists in the roster and appears in `round` and `status`.
+Keep credentials out of the registry.
+
+Helpers stay idle between calls. Register them here without enrolling them
+as workstreams, goal workers or scouts. They hold no PRs or leases, have no
+tick or heartbeat obligation, and do not count as silent members.
+
 Send every message with `coordinator.py send --to <name> --text "..."`
 (`references/protocol.md`, "Routes"). Cross-thread messaging is host-dependent
 (`references/hosts/README.md`): to a member or scout, `send` records the
