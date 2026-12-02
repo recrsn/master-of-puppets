@@ -49,7 +49,11 @@ For `t3_thread_launch`, use `modelSelection` with `instanceId: "codex"`,
 `model: "gpt-6.2-sol"` and the same `options`. For a promotion or a launch
 that inherited another selection, immediately apply that `modelSelection`
 with `t3_thread_configure` to the Goal thread ID and check the returned
-selection. Keep the standing worker's configuration intact.
+selection. If the host rejects the switch because a turn is active, keep
+setup pending and let that turn finish. Retry when the thread is idle.
+Read back the actual provider, model and reasoning setting, then have the
+worker read back its formal session Goal. Record setup as complete only
+after both match the assignment. Keep the original thread ID throughout.
 
 ## Provider switch in a thread
 
