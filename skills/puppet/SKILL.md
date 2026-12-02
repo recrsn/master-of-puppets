@@ -419,6 +419,11 @@ task is not a session and has no enrollment line. Before you start one, read
 
 ### Goal Protocol
 
+For either a planned goal or a promotion, confirm the brief records a measured
+production baseline, a numeric target with units and direction, and the live
+query or signal that verifies it. Keep a checklist or migration with no such
+outcome in the standing workstream or an ephemeral task.
+
 For a planned goal, join a new dedicated `Goal: <short goal name>` thread as
 ephemeral in its own fresh worktree off `origin/main`. Work only on its goal
 PRs and coupled CI unblockers. The existing standing owner keeps its thread,
@@ -440,7 +445,12 @@ for the goal worker to release it, then call `watch_pull_request` and own
 its edits, merge, DEPLOY REQUEST and post-deploy verification.
 
 Both kinds of goal assignment are finite. After its PRs merge and its
-production changes are verified live, send the standing owner the remaining
+production changes are verified live, run the agreed query over a comparable
+production window. Report the observed value against the baseline and target
+with a link or reproducible query. If the target is missed or evidence is
+unavailable, remain active and report the gap. Only the user may close the
+goal early or adjust its target; verify an adjusted target before claiming
+success. On achievement or explicit user closure, send the standing owner the remaining
 follow-ups, dashboards and monitors. Clear remaining goal watches, confirm
 zero active PR watches, then send DONE and LEAVE to the coordinator. Wait
 for LEAVE ACCEPTED before settling or archiving. The replacement stays
@@ -449,8 +459,8 @@ enrolled and goes IDLE between tasks. See the
 
 ### Membership at completion
 
-Your work is done when every PR of your task is MERGED, or the user drops the
-task. Then stop your services and release any lease.
+For a Goal worker, apply the outcome and handoff rules above. For other
+members, work is done when every PR of the task is MERGED or the user drops the task. Then stop your services and release any lease.
 
 **Long-running member** (your JOIN said `long-running`): when your assignment
 finishes, park your dedicated worktree on the freshly fetched remote main
