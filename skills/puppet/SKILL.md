@@ -160,7 +160,7 @@ Preserve required checks, branch protections and git hooks.
   keep the PR in draft, address the gaps, validate the corrections, push and
   send a new request.
 - **Deliver the verified ordinary PR.** On
-  `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge`,
+  `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`,
   mark the PR Ready. Handle hosted review findings, CI and merge conflicts.
   Enable normal auto-merge yourself when the applicable gates allow it.
   Use the configured method, or omit the method for a merge queue. If your

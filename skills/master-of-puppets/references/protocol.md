@@ -67,7 +67,7 @@ observed peak unless you tell me why the run is smaller.
 | --- | --- |
 | Active PR | `ACTIVE — #<n>. Goal: MERGED. Next: <one step>.` |
 | Draft verification failed | `VERIFY FAILED — #<n> — <gaps>`. The owner fixes the gaps, validates the new draft and sends a new request. |
-| Draft verification passed and eligible for normal auto-merge | `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge`. The owner takes it through MERGED. If you use CodeRabbit, see [its Ready message](coderabbit.md#draft-verification). |
+| Draft verification passed and eligible for normal auto-merge | `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`. The owner takes it through MERGED. If you use CodeRabbit, see [its Ready message](coderabbit.md#draft-verification). |
 | Paused PR | `PAUSE — #<n> waits for #<m>. No merges from main, no fixes, automatic PR repair (Auto-fix or a repair heartbeat) off on #<n>.` |
 | Bottom merged | `ACTIVE — #<n>: #<m> merged (<sha>). I retargeted #<n> to main. Merge origin/main into your branch, resolve, push.` |
 | Heartbeat round | `STATUS? — phase, PR state, blockers, anything the user decided.` |

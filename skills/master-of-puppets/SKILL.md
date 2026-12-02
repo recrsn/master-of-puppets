@@ -394,7 +394,7 @@ message and prints your host's app route to send it by; send it there.
      the changes and requests a fresh verification.
    - For a passing ordinary PR targeting the configured base branch, record
      `passed` and send
-     `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge`.
+     `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`.
      If your setup uses CodeRabbit, see [the reviewer guidance](references/coderabbit.md).
    - For database migrations, Terraform or infrastructure changes outside
      any exception in the project’s PR rules, new customer-facing config or
