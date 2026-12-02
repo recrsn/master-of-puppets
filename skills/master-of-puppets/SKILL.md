@@ -319,6 +319,7 @@ message and prints your host's app route to send it by; send it there.
   For a user decision ending the standing role, pass the user’s words to
   `leave --end-role "<quote>"` before directing the member to archive.
   A temporary member helping the same stream may have its own ephemeral assignment.
+  For a dedicated goal or a mid-flight promotion, follow the [Goal Protocol](#goal-protocol).
 - **IDLE** (long-running members only): reply in the same turn. Run
   `coordinator.py idle --name <name> --wake "<what wakes it>"`: it checks that
   each PR is MERGED or CLOSED, the worktree is clean and pushed, and the member
@@ -364,6 +365,57 @@ message and prints your host's app route to send it by; send it there.
   Lease queues follow the priority (`references/leases.md`, "Priority"), and
   so does your attention: in each round, handle higher-priority members
   first. `note` each change.
+
+## Goal Protocol
+
+**Planned goals start in a new thread.** For a sustained multi-PR or
+multi-step goal, launch a dedicated `Goal: <short goal name>` worker with
+a fresh worktree off `origin/main` and enroll it as ephemeral. Keep the
+existing `WS: <Domain>` thread, worktree, domain routing and standing duties
+intact. It continues live P1/P2 triage, unrelated PRs and defects, non-goal
+backlog and post-deploy checks. Give both workers the partition below.
+
+For a fresh worker on T3, use `t3_thread_launch` with `workspaceStrategy`
+set to `{"type":"worktree","baseRef":"main","startFromOrigin":true}`.
+On hosts using `create_threads`, have the new worker call
+`t3_worktree_handoff` in its first turn with `baseRef: "main"` and
+`startFromOrigin: true`, then resume in that checkout.
+
+**Fallback for an unplanned goal already in flight.** Use promotion only
+when the standing worker has accumulated deep context or a PR stack for
+that goal and standing duties would interrupt the goal or wait behind it.
+
+1. Rename the existing thread `Goal: <short goal name>`. Keep its thread ID,
+   context, worktree, branch and goal watches. Queue the promotion and
+   partition with `mode: "queue"` if it is running. Member reports to the
+   coordinator still use the normal route.
+2. Immediately launch a new `WS: <Domain>` with its own member name and
+   fresh worktree as above. Record its JOIN with `life=long-running`.
+   Route all standing duties to its thread ID and immediately notify every
+   affected scout, including alert and release scouts. Update the promoted
+   member with `member update --name <member> --life ephemeral --task "<goal>"`
+   and move it off the domain stream. Assign that stream to the replacement.
+
+**For both paths:**
+
+1. **Give both workers the same partition.** List each PR and responsibility
+   under exactly one owner, with both thread IDs. The goal worker keeps only
+   goal PRs and already-queued CI unblockers tightly coupled to its stack.
+   Set each member's roster PR list to its assigned PRs (`member update
+   --pr <numbers>` replaces the list; `--clear-prs` clears it). The
+   previous owner stops editing each transferred PR and calls
+   `unwatch_pull_request`. Once released, the receiving owner calls
+   `watch_pull_request` and takes it through merge, DEPLOY REQUEST and
+   post-deploy verification. If the promotion is queued, the replacement
+   handles new domain traffic immediately and waits for release before
+   editing or watching a transferred PR. Reconcile interrupted transfers
+   against the roster and actual watches before retrying.
+2. **Retire the goal worker.** After all goal PRs merge and production
+   changes are verified live, have it hand long-tail follow-ups, dashboards
+   and monitors to the standing owner. Confirm it has zero active PR watches,
+   process DONE and LEAVE through the normal acceptance checks, then settle
+   or archive the goal thread. Exactly one standing `WS: <Domain>` remains;
+   it goes IDLE between tasks.
 
 ## Driving a stack
 

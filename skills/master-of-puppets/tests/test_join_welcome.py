@@ -51,6 +51,26 @@ class JoinWelcome(unittest.TestCase):
             self.assertIn("9 fields", str(e.exception))
             self.assertIn(want, str(e.exception))
 
+    def test_goal_promotion_preserves_session_and_can_transfer_last_pr(self):
+        def member(name):
+            return next(m for m in self.m.load_roster()["members"]["a"] if m["name"] == name)
+
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(self.c.main(["stream", "add", "--name", "domain", "--label", "Domain"]), 0)
+            self.assertEqual(self.c.main(["member", "add", "--name", "original", "--life", "long-running",
+                                          "--session-id", "s1", "--worktree", self.tmp.name,
+                                          "--repo", "owner/repo", "--pr", "21", "--stream", "domain"]), 0)
+            self.assertEqual(self.c.main(["member", "update", "--name", "original", "--life", "ephemeral",
+                                          "--stream", "", "--task", "Goal: indexing"]), 0)
+            self.assertEqual(member("original")["prs"], [21])
+            self.assertEqual(self.c.main(["member", "update", "--name", "original", "--clear-prs"]), 0)
+            self.assertEqual(self.c.main(["member", "add", "--name", "replacement", "--life", "long-running",
+                                          "--repo", "owner/repo", "--stream", "domain", "--pr", "21"]), 0)
+        original = member("original")
+        self.assertEqual((original["sessionId"], original["worktree"], original["life"], original["prs"]),
+                         ("s1", self.tmp.name, "ephemeral", []))
+        self.assertEqual(member("replacement")["prs"], [21])
+
     def test_annotated_session_id_does_not_overwrite_member_identity(self):
         line = JOIN.format(wt=self.tmp.name)
         with redirect_stdout(io.StringIO()):
