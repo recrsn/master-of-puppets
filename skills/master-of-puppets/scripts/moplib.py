@@ -650,6 +650,7 @@ def load_roster():
     roster.setdefault("coordinators", {})
     roster.setdefault("members", {})
     roster.setdefault("streams", {})
+    roster.setdefault("helpers", {})
     return roster
 
 
@@ -1791,7 +1792,7 @@ def notify(to, message):
 # ---------------------------------------------------------------- read commands (coordinator.py and puppet.py)
 
 
-READS = ("roster", "whoami", "memory", "inbox", "ledger", "events", "who", "sizes", "route", "host")
+READS = ("roster", "whoami", "memory", "helper", "inbox", "ledger", "events", "who", "sizes", "route", "host")
 AGO = re.compile(r"^(\d+)([smhd])$")
 AGO_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 
@@ -1861,10 +1862,13 @@ def since_time(text):
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def add_read_commands(sub, memory=None):
+def add_read_commands(sub, memory=None, helpers=None):
     """roster, whoami, memory list, inbox, ledger, events and who. Both CLIs offer them;
     coordinator.py passes its memory subparsers so add and remove sit beside list."""
     sub.add_parser("roster")
+    if helpers is None:
+        helpers = sub.add_parser("helper").add_subparsers(dest="hcmd", required=True)
+    helpers.add_parser("list", help="show resource routes and authorized access")
     wh = sub.add_parser("whoami")
     wh.add_argument("--session-id", help="default: this session's")
     if memory is None:
@@ -2034,6 +2038,16 @@ def sizes_cmd(args):
     return 0
 
 
+def helper_lines(helpers, notes=False):
+    for resource, route in sorted(helpers.items()):
+        destination = route["thread_id"]
+        if route.get("environment_id"):
+            destination = f"{route['environment_id']}/{destination}"
+        label = f"{route['title']} " if route.get("title") else ""
+        detail = f" — {route['notes']}" if notes and route.get("notes") else ""
+        yield f"{resource} -> {label}({destination}) [{route['access']}]{detail}"
+
+
 def read_cmd(args):
     """Read-only, so no lock."""
     if args.cmd in ("inbox", "ledger", "events"):
@@ -2047,6 +2061,9 @@ def read_cmd(args):
     if args.cmd == "host":
         return host_cmd(args)
     roster = load_roster()
+    if args.cmd == "helper":
+        print("\n".join(helper_lines(roster["helpers"], notes=True)) or "no helpers registered")
+        return 0
     if args.cmd == "whoami":
         me = find_session(roster, args.session_id or session_identity()[0])
         print(json.dumps(me or {"role": "none"}))
