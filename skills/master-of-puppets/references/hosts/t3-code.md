@@ -37,6 +37,20 @@ If Antigravity ACP rejects the empty response because it requires text or a
 tool call, use a single newline as the final response. The round has already
 run, so only the final response needs retrying.
 
+## Goal worker model
+
+For `create_threads`, use this `target` on the Goal thread:
+
+```json
+{"providerInstanceId":"codex","model":"gpt-6.2-sol","options":{"reasoningEffort":"high"}}
+```
+
+For `t3_thread_launch`, use `modelSelection` with `instanceId: "codex"`,
+`model: "gpt-6.2-sol"` and the same `options`. For a promotion or a launch
+that inherited another selection, immediately apply that `modelSelection`
+with `t3_thread_configure` to the Goal thread ID and check the returned
+selection. Keep the standing worker's configuration intact.
+
 ## Provider switch in a thread
 
 The user can switch a T3 Code thread to another provider in place (for

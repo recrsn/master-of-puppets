@@ -397,12 +397,21 @@ message and prints your host's app route to send it by; send it there.
 Before launching **or promoting** a `Goal:` worker, record the measured
 production baseline, the numeric target (with units and direction), and
 the live query or monitoring signal that will decide success. Put these in
-the worker's brief and the coordinator's ledger so either can resume after
-a handoff. For example, a search-latency goal could use the production
+the worker's brief and the coordinator's ledger. Formally set the Goal on
+the goal worker's own session at launch or promotion. Use the host's launch
+goal parameter when available, or its goal-setting action. If the host has
+neither, save a structured Goal contract in that session with the fields
+`baseline`, `target` and `live verification query or signal`. Confirm the
+worker can read the recorded Goal, and update it when the user revises the target. For example, a search-latency goal could use the production
 dashboard's 24-hour p95 for successful searches, from 400 ms to at most
 200 ms, measured over a comparable post-rollout window. Keep engineering
 checklists and migrations without a measurable outcome in a standing
 workstream or an ephemeral task.
+
+Every planned or promoted `Goal:` session defaults to GPT Sol High unless
+the user specifies a different model. On T3, apply the
+[Goal worker model settings](references/hosts/t3-code.md#goal-worker-model)
+at launch or configure the thread immediately on promotion.
 
 **Planned goals start in a new thread.** For a sustained multi-PR or
 multi-step goal, launch a dedicated `Goal: <short goal name>` worker with
