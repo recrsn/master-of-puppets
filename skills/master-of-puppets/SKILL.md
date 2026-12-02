@@ -171,8 +171,10 @@ Do this only on the user's word, or to get your own name back after a
    leave the watcher running. If `watch` reports that a watcher is already
    active, use the existing stream. If its output is inaccessible, stop
    that coordinator's old watcher client before starting a replacement.
-   It survives a server restart on
-   its own. Auto acquire and pool upkeep run inside the server; there is
+   After the old client exits, the server may briefly still report it active
+   while detecting the disconnect. Allow it to disconnect, then retry and
+   confirm the replacement task stays attached before reporting recovery.
+   The watcher survives a server restart on its own. Auto acquire and pool upkeep run inside the server; there is
    nothing else to arm.
 5. Schedule the heartbeat round (required) with your host's scheduler (the
    "Scheduled turn" row of your host guide): every 15 minutes, prompt

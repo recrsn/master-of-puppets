@@ -107,6 +107,16 @@ class ScoutState(unittest.TestCase):
         self.assertEqual(st["state"]["text"], "cursor 200")
         self.assertEqual(st["summary"], daily)
 
+    def test_tick_reads_large_checkpoint_from_file(self):
+        path = os.path.join(self.tmp.name, "checkpoint.txt")
+        text = "cursor and unresolved registrations\r\n" * 5000
+        with open(path, "w", encoding="utf-8", newline="") as checkpoint:
+            checkpoint.write(text)
+        before = self.tick("--state", "old cursor", "--summary", "daily")
+        after = self.tick("--file", path)
+        self.assertEqual(after["state"]["text"], text)
+        self.assertEqual(after["summary"], before["summary"])
+
     def scout(self, *argv):
         out = io.StringIO()
         with redirect_stdout(out):
