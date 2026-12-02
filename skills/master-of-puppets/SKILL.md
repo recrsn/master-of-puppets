@@ -331,6 +331,8 @@ message and prints your host's app route to send it by; send it there.
   identity is unclear, ask the user before removing the entry or starting another session.
 - **Done** means every PR of the task is MERGED, or the user dropped the task,
   or the task changes no code (an investigation) and its answer is reported.
+  For a Goal worker, also apply the live outcome and handoff checks in the
+  [Goal Protocol](#goal-protocol).
   Passing checks is not done. When a member reports code that is complete but
   has no PR, keep it `--kind work --phase "Ready to commit"` and tell it to
   commit, push and open the PR. When it waits for the user's permission to
@@ -392,6 +394,16 @@ message and prints your host's app route to send it by; send it there.
 
 ## Goal Protocol
 
+Before launching **or promoting** a `Goal:` worker, record the measured
+production baseline, the numeric target (with units and direction), and
+the live query or monitoring signal that will decide success. Put these in
+the worker's brief and the coordinator's ledger so either can resume after
+a handoff. For example, a search-latency goal could use the production
+dashboard's 24-hour p95 for successful searches, from 400 ms to at most
+200 ms, measured over a comparable post-rollout window. Keep engineering
+checklists and migrations without a measurable outcome in a standing
+workstream or an ephemeral task.
+
 **Planned goals start in a new thread.** For a sustained multi-PR or
 multi-step goal, launch a dedicated `Goal: <short goal name>` worker with
 a fresh worktree off `origin/main` and enroll it as ephemeral. Keep the
@@ -435,7 +447,12 @@ that goal and standing duties would interrupt the goal or wait behind it.
    editing or watching a transferred PR. Reconcile interrupted transfers
    against the roster and actual watches before retrying.
 2. **Retire the goal worker.** After all goal PRs merge and production
-   changes are verified live, have it hand long-tail follow-ups, dashboards
+   changes are verified live, compare the observed metric with the target using
+   the agreed production query or signal. Record the value, window and evidence.
+   Keep the worker active if the target is missed or the signal is unavailable.
+   Only the user may close the goal early or adjust the target. Record that
+   decision; for an adjustment, verify the revised target before retirement.
+   On verified achievement or explicit user closure, have it hand long-tail follow-ups, dashboards
    and monitors to the standing owner. Confirm it has zero active PR watches,
    process DONE and LEAVE through the normal acceptance checks, then settle
    or archive the goal thread. Exactly one standing `WS: <Domain>` remains;
