@@ -39,7 +39,11 @@ run, so only the final response needs retrying.
 
 ## Goal worker model
 
-When a model is specified for the goal worker, configure it at launch or on promotion and verify the returned selection. Keep the standing worker's configuration intact.
+When a model is specified for the goal worker, configure it at launch or on promotion and verify the returned selection. If the host rejects the switch because a turn is active, keep
+setup pending and let that turn finish. Retry when the thread is idle.
+Read back the actual provider, model and reasoning setting, then have the
+worker read back its formal session Goal. Record setup as complete only
+after both match the assignment. Keep the original thread ID throughout.
 
 ## Provider switch in a thread
 
