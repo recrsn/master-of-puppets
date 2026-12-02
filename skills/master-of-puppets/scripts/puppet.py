@@ -700,8 +700,10 @@ def argument_parser():
         x.add_argument("--coordinator", help="default: the one coordinator whose roster has you as a scout")
         x.add_argument("--name", required=True, help="your scout name")
         if name == "tick":
-            x.add_argument("--state", help="this tick's own state (counters, coverage, cursor or checkpoint); it replaces "
+            checkpoint = x.add_mutually_exclusive_group()
+            checkpoint.add_argument("--state", help="this tick's own state (counters, coverage, cursor or checkpoint); it replaces "
                            "the last one and never touches the daily summary")
+            checkpoint.add_argument("--file", help="read the replacement checkpoint from a UTF-8 file")
             x.add_argument("--summary", help="the daily SUMMARY, kept in the file instead of a message")
             x.add_argument("--reread", action="store_true", help="you read the LATE window again: clears LATE")
         if name in ("alert", "resolve"):
@@ -732,6 +734,14 @@ def main(argv=None):
     if args.cmd == "scout":
         if args.scmd == "show":
             return scout_cmd(args)
+        if args.scmd == "tick" and args.file is not None:
+            if not os.path.isfile(args.file):
+                p.error(f"checkpoint is not a regular file: {args.file}")
+            try:
+                with open(args.file, encoding="utf-8", newline="") as checkpoint:
+                    args.state = checkpoint.read()
+            except (OSError, UnicodeError) as err:
+                p.error(f"cannot read checkpoint: {err}")
         lock()
         try:
             return scout_cmd(args)
