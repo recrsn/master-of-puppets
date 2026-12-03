@@ -500,8 +500,11 @@ The budgets predict; the host check observes. Both must pass, and
    The granted commands appear in `status --brief` and on the dashboard.
 3. Wait for the command to finish before sending LEASE GRANTED. The initial
    `granting` line means admission checks are underway. Read the exit code:
-   - 0: send LEASE GRANTED with the lease id, worktree, recorded commands,
-     expiry and release command. The member starts only after its own
+   - 0: if the member has already reported releasing this lease id, skip
+     the grant notice. For a delayed send, check that the same id is still
+     held by the intended member and unexpired. Send LEASE GRANTED with the
+     lease id, worktree, recorded commands, current expiry and release command.
+     The member starts only after its own
      `await-grant` succeeds for that lease and the worktree matches the run.
      If its sandbox blocks the helper, restore helper access before it starts.
    - 2: split a run that exceeds the class limit. For missing minutes or
