@@ -454,8 +454,10 @@ its edits, merge, DEPLOY REQUEST and post-deploy verification.
 
 Both kinds of goal assignment are finite. After its PRs merge and its
 production changes are verified live, run the agreed query over a comparable
-production window. Report the observed value against the baseline and target
-with a link or reproducible query. If the target is missed or evidence is
+production window. For each required target, report the baseline and observed
+value with a link or reproducible query. Keep the population filters and
+aggregation the same on both sides. If they differ, identify which target
+still needs a comparable measurement. If the target is missed or evidence is
 unavailable, remain active and report the gap. Only the user may close the
 goal early or adjust its target; verify an adjusted target before claiming
 success. On achievement or explicit user closure, send the standing owner the remaining
