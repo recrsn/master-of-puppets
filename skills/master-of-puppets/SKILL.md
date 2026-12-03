@@ -456,14 +456,19 @@ that goal and standing duties would interrupt the goal or wait behind it.
    against the roster and actual watches before retrying.
 2. **Retire the goal worker.** After all goal PRs merge and production
    changes are verified live, compare the observed metric with the target using
-   the agreed production query or signal. Record the value, window and evidence.
+   the agreed production query or signal. For each required target, compare the
+   same population and statistic before and after rollout. A single slow request
+   cannot establish the baseline median for all requests. Record the values,
+   windows and evidence for each target.
    Keep the worker active if the target is missed or the signal is unavailable.
    Only the user may close the goal early or adjust the target. Record that
    decision; for an adjustment, verify the revised target before retirement.
    On verified achievement or explicit user closure, have it hand long-tail follow-ups, dashboards
    and monitors to the standing owner. Confirm it has zero active PR watches,
-   process DONE and LEAVE through the normal acceptance checks, then settle
-   or archive the goal thread. Exactly one standing `WS: <Domain>` remains;
+   process DONE, then run `coordinator.py leave --name <member> --validated
+   "<production check>"`. A successful acceptance removes the roster entry.
+   If the helper requests manual delivery, forward its reply once through the
+   indicated route. Settle or archive the thread after acceptance. Exactly one standing `WS: <Domain>` remains;
    it goes IDLE between tasks.
 
 ## Driving a stack
