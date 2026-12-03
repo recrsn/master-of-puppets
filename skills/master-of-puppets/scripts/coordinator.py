@@ -4124,7 +4124,10 @@ def grant_cmd(args):
                         print(f"{cls} {args.id} expired at {expiry}")
                         return 3
                     print(f"{cls} {args.id} is already held by {held['holder']} under {owner} until {expiry}")
-                    return 0 if owner == args.coordinator else 3
+                    if owner != args.coordinator:
+                        return 3
+                    print("Before sending a delayed grant notice, confirm this lease is still held and unexpired.")
+                    return 0
         print(f"{args.id} is neither queued nor held; check events --id {shlex.quote(args.id)}")
         return 3
     c, q = hit[0]

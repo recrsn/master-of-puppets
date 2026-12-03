@@ -313,6 +313,10 @@ puppet.py events --id ID                       # what happened to your request o
    | `TIMEOUT` | 5 | Do not run. You are still queued (or not queued yet): run `await-grant` again. With nothing else to do, wait with the default timeout (30 min), not `--timeout-min 1` in a loop: each short poll costs a turn and changes nothing. |
    | `NEVER-QUEUED` | 6 | Do not run. Check the id with your coordinator. |
 
+   If a grant message arrives after you released that lease id and sent
+   the requested result, end the turn quietly. If the result is still due,
+   send it once using the completed run's evidence.
+
    **Run only on exit 0.** Gate the command on the exit code of the bare
    `await-grant`, for example `puppet.py await-grant BUILD --id <id> && <command>`.
    Run unrelated lookups in separate tool calls. A pipeline or a later
