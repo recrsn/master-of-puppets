@@ -350,10 +350,11 @@ A stall never splits a run and never accepts a size. Set the time with
 
 ### Expiry
 
-At a lease's expiry, the server tells its holder directly, once per expiry
-(log `expiry-told`): `LEASE EXPIRED <CLASS> <id> ...` with the exact `extend`
-and `release` commands. An extension sets a new expiry, and the holder is
-told again at that one. `round` shows each expired lease with its age and
+When a periodic check finds an expired lease, the server sends its holder
+`LEASE EXPIRED <CLASS> <id> ...` with the `extend` and `release` commands.
+It logs `expiry-told` once per expiry. An extension sets a new deadline
+and makes the lease eligible for another notice when it expires.
+`round` shows each expired lease with its age and
 when the holder was told. Before relaying a delayed grant, check that the
 same ID is still held and its current expiry is in the future. The member
 runs `await-grant` before starting work.
