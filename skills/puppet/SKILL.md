@@ -349,8 +349,10 @@ puppet.py events --id ID                       # what happened to your request o
    - Exit 2: the whole run would be over the class limit. Release with
      `--result partial` and request the rest with a new id.
    - Exit 3: not a member, not your lease, or not held. Fix what it names.
-   On `LEASE EXPIRED` (the server sends it to you at the expiry, once),
-   ask the same way, or release at once. For a delayed notice, check
+   The recorded expiry is the deadline. After a pause, check that the lease
+   is still held and unexpired before starting another leased command.
+   The server may detect expiry and send `LEASE EXPIRED` later. If you
+   still hold the expired lease, ask for more time or release it. For a delayed notice, check
    `puppet.py events --id <id>` first. A later release or reclaim closes
    the notice; a later extension supplies the current expiry. When a lease
    is expired for the class's reclaim time (default 10 min) and no process
