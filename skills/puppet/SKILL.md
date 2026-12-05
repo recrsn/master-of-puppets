@@ -433,6 +433,14 @@ the default model is GPT Sol High; verify the
 [Goal worker model settings](../master-of-puppets/references/hosts/t3-code.md#goal-worker-model)
 at startup or promotion unless the user specified another model.
 
+If a restart or provider switch gives you a new session, read back its formal
+Goal before resuming goal work, even if the thread ID stayed the same. If
+the Goal is missing or differs, check the last recorded contract, status and
+any later user direction. Restore an authorized active Goal from that record
+and verify it in the new session. Preserve a pause, blocker or completed
+status. If the records leave resumption unclear, report the discrepancy to
+the coordinator.
+
 Keep a checklist or migration with no such
 outcome in the standing workstream or an ephemeral task.
 
