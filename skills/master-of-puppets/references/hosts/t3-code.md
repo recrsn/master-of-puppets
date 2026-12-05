@@ -56,6 +56,11 @@ run no handoff and send no new JOIN. This works for every provider, Codex
 too. Only an entry with no `t3Thread` (a member that joined before an install
 recorded it) needs a new JOIN after a switch.
 
+For a Goal worker, roster identity can carry over while the native Goal does
+not. When the underlying session changes, have the worker check its model and
+[recover its Goal and status](../../../puppet/SKILL.md#goal-protocol) before
+continuing the assignment.
+
 ## Sandboxed providers
 
 Some providers' terminal sandboxes (Antigravity ACP, the Codex sandbox) block

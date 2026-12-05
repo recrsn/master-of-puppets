@@ -428,6 +428,14 @@ these three fields. If absent, set it with the host goal action, or persist a
 structured Goal contract in this session when that action is unavailable.
 Keep it current after a user-approved adjustment. Use the model selected by the user or project, otherwise inherit the host default.
 
+If a restart or provider switch gives you a new session, read back its formal
+Goal before resuming goal work, even if the thread ID stayed the same. If
+the Goal is missing or differs, check the last recorded contract, status and
+any later user direction. Restore an authorized active Goal from that record
+and verify it in the new session. Preserve a pause, blocker or completed
+status. If the records leave resumption unclear, report the discrepancy to
+the coordinator.
+
 Keep a checklist or migration with no such
 outcome in the standing workstream or an ephemeral task.
 
