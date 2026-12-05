@@ -532,6 +532,10 @@ The budgets predict; the host check observes. Both must pass, and
    - 6: undersized: a GiB figure is below the observed peak by more
      than the size margin. Send LEASE RESIZE ("Sizing", above). Run `acquire
      --accept-size` only on a LEASE SIZE reason that fits the commands.
+
+   A member can release between your status check and delivery of the grant
+   notice. When reporting the outcome, use any later release for that id.
+   If the check is your latest evidence, say when you observed the lease held.
 4. On release: the member's `puppet.py release <CLASS> --id <id> --result pass|fail|partial --note "..." [--port <n> ...]`
    writes one event line, the shared record of the release:
    `release <CLASS> <id> ran <n> min peak <g> GiB <c> cores result=<r> drained=<n> coordinator=<c> note="..."`.
