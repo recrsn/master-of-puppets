@@ -193,6 +193,11 @@ Preserve required checks, branch protections and git hooks.
     and identify the affected deployment targets and rollout procedure.
     Identify unresolved gates in the request. Leave dispatch and gate
     approvals to the release owner. Follow any additional instructions in WELCOME.
+  - In a post-deploy report, name the targets where the new revision is serving
+    and the targets where you observed the changed behavior. For example, if
+    both regions serve healthy traffic but only one recorded a fallback event,
+    report healthy traffic in both and a verified fallback in that one region.
+    Mark the behavior unconfirmed wherever the available signals show only health.
 - Report raw failures. Never weaken tests or rerun flakes to green.
 - For each PR in a stack, report the checks the watcher actually covered.
   If it checked only required checks, say “required checks passed” for that
