@@ -307,9 +307,13 @@ message and prints your host's app route to send it by; send it there.
   Preserve failed checks in the report. For draft PRs follow the
   [draft verification protocol](references/protocol.md#draft-verification).
 - **Where new work goes**, in this order:
-  1. The member that owns the stream (`who --text`, `roster`): send it the
-     work. Ask the owner to start subagents for independent investigations or
-     disjoint implementation slices and to integrate their results. Follow
+  1. Find the owner with `who --text` or `roster`. When a domain has a
+     [Goal worker](#goal-protocol), route new domain investigations to the
+     standing workstream unless they belong to the Goal worker's assigned
+     scope. If the roster still points to the former standing owner, use
+     the agreed handoff to correct the route. Ask the owner to start subagents
+     for independent investigations or disjoint implementation slices and to
+     integrate their results. Follow
      [puppet section 6](../puppet/SKILL.md#6-delegate-independent-work-and-request-new-tasks)
      for checkout isolation, project rules and BUILD leases.
   2. Ephemeral or parallel work with an end: a delegated child (a subagent or

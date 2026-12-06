@@ -103,7 +103,9 @@ sandbox: use the host’s authorized helper route if local server access is rest
    For time-windowed searches, check the parsed bounds before the first query:
    the start matches the last confirmed cursor and precedes the intended end.
    If either bound is invalid, reconstruct the window before paging. Advance
-   the cursor only after covering that window.
+   the cursor only after covering that window. In a recovery update, use the
+   recorded failure and recovery times for the outage and the successful
+   query's actual bounds for the interval you backfilled.
 2. For each problem: `puppet.py scout alert --coordinator <coord> --name <name> --fingerprint <id:cause> --severity P0|P1|P2 [--kind gap] --text "<one line, no secret>"`.
    It prints `NEW` or `ESCALATED` (send it), or `SEEN` (do not send it again).
 3. Resolve an open alert only after 2 clean ticks in a row, not after one good read: `puppet.py scout resolve ... --fingerprint <id:cause>`. It prints `RESOLVED`: send `UPDATE ... recovered`. When it prints `NOT YET`, the alert stays open: send nothing, and do not run `resolve` again before the time it names. When `scout alert` prints `REOPENED`, the alert flaps: send it once, say it flaps, and wait for 2 clean ticks again. Give a gap the fingerprint of the one tool or query that failed, not of the whole provider.
