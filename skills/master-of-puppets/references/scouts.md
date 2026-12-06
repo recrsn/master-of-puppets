@@ -22,6 +22,11 @@ gives the class and the targets when it enrolls the scout.
 Out of scope: member silence (the coordinator's heartbeat covers it), and
 memory or rule drift.
 
+When reporting release locks, get each environment's lock identifier from the active
+release workflow or its configuration. Report a lock as absent only when a
+lookup of that exact resource confirms absence. If the identifier or read
+cannot be verified, report the lock state as unknown.
+
 For a compliance watch, compare each observed production-shipping merge with
 the owner's messages to its coordinator. Look for an explicit `DEPLOY REQUEST`
 in the merge turn matching the [required fields](protocol.md#messages-members-send).

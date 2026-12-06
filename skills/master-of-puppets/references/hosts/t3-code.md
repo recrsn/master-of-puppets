@@ -157,6 +157,12 @@ interrupting any individual worker.
 
 ## Starting sessions
 
+- Run `coordinator.py enroll` successfully before launching the thread with
+  its kickoff. The launch result gives you the thread ID. For JOIN, the
+  worker uses the `provider` and `session` fields printed by `puppet.py host`.
+  If enrollment is still pending, check the existing thread for a corrected
+  JOIN. Process it with `coordinator.py join` and deliver the resulting WELCOME
+  to that thread.
 - Start each member at or below the coordinator's own runtime mode. A
   coordinator cannot send to a thread in a higher mode, so a member started
   above it is unreachable.
