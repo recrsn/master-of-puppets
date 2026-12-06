@@ -65,8 +65,9 @@ member to cross those limits.
    with the original and check the cleaned tip. Scan the reachable snapshots,
    messages and commit metadata for the material being removed. If author
    details were scrubbed, check the publishing checkout’s author and committer
-   identities before its next commit. Report any hosting-service refs that
-   still expose the removed material.
+   identities before its next commit. For future commits, keep the user's configured
+   identity unless the user or an explicit project rule specifies another.
+   Report any hosting-service refs that still expose the removed material.
 7. Auto-merge enabled, queued and MERGED are separate states. Continue until
    the host shows MERGED with a merge SHA.
 
