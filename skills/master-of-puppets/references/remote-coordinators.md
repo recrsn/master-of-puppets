@@ -105,8 +105,11 @@ exit "$release_rc"
 The verifier checks the commit in `source.json`, every tracked file in the three
 installed skills, the three live helpers and the server's health response.
 If it prints usage or fails, keep that result through diagnostics and lease
-release. Reply once with the observed revision
-and result. Until that reply, report the peer installation as unconfirmed.
+release. Reply once with the observed revision and result. If the peer also
+asks about the coordinator or its watcher, report the latest heartbeat or
+watcher connection you verified for that coordinator. Mark each requested
+check you could not verify as unverified. Until the peer replies with its
+installation result, report that installation as unconfirmed.
 
 When the update requests notification of enrolled members, check the local
 roster and send the change to each intended recipient, including idle owners.
