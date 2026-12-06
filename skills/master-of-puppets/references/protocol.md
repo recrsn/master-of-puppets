@@ -114,7 +114,10 @@ requirement and subtask, identifying scope drift, missed edge cases or
 unapproved high-risk changes. Apply the [draft scope and limits rule](rules.md#scope-and-limits-in-a-draft)
 to each new restriction; identify the unsupported change in a failed verdict.
 
-Wait for the subagent's verdict before issuing the first VERIFIED reply.
+Issue the first VERIFIED reply only after the fresh subagent returns a passing
+verdict on this PR's requirements. This also applies to test-only PRs. If the only
+result is output from a background diff or test command, give it to the
+reviewer as evidence and wait for the verdict.
 Before recording the result, confirm the draft head and agreed scope still
 match what the verifier examined. For a stale result, request the current
 draft and evidence. Record the verdict with
