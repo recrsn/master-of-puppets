@@ -12,8 +12,8 @@ at once is supported as an advanced path). The coordinator:
 
 - watches inboxes, lease expiry and PR state with Monitors, and runs a status
   heartbeat round on a schedule that checks on members who forget to report;
-- moves each stack bottom-up: one active PR, retarget to the base branch after
-  the PR below merges, auto-merge, confirm the merge SHA;
+- merges dependent PRs bottom-up and retargets each when its base lands,
+  while owners prepare independent changes in parallel;
 - records members, tasks and decisions in a shared roster and ledger;
 - optionally grants machine-wide leases for shared actions (builds, local
   stacks, a single browser window, a test database). Members size each run

@@ -40,8 +40,8 @@ read `puppet.py inbox --from <coordinator> --to <member>`. Use only member route
 the shared inbox, including through helper modules, bypass member identity.
 
 Below, `puppet.py` means `python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py"`.
-In a sandboxed session (Codex, Antigravity ACP), use the host’s per-command approval for
-`puppet.py` calls that need the helper server, including `host`. Explicit
+If the sandbox restricts access to the helper server, use the host’s authorized
+per-command route for calls that need it. Explicit
 `--help` and `-h` use the local parser. In a shell, define it as a function, not a variable (zsh does not split a
 variable into words): `puppet() { python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py" "$@"; }`.
 If the file does not exist, no coordinator
@@ -117,8 +117,8 @@ and custom `<KIND> REQUEST` subtypes (`protocol.md`, "Protocol extensions"). If
 you are in the roster. You can read memory rules yourself with
 `puppet.py memory list --project-root "$PWD"`; only the coordinator writes
 them. If the user tells you a new project rule, send it as `USER SYNC` so the
-coordinator records it. Do not work a PR until the coordinator sends ACTIVE or
-PAUSE for it.
+coordinator records it. Begin work covered by your assignment. Follow explicit PAUSE instructions
+and the agreed merge order for dependent PRs.
 
 The user can also change rules on the dashboard. You then get a `MEMORY ...`
 message that names `by user`. Machine-wide config changes go to the
@@ -154,10 +154,10 @@ Preserve required checks, branch protections and git hooks.
 - **PAUSE — #n**: stop repairs, updates from the base branch and automatic
   PR repair on #n until ACTIVE. Disable auto-merge if it was enabled.
 - **Prepare the draft.** Run the [applicable local checks](../master-of-puppets/references/rules.md).
-  Commit, push, and open or update the **draft** PR. If the user requires
-  permission before a commit or PR, ask and report the blocker. Bind the PR
+  Commit, push, and open or update the PR within the authority granted.
+  Use a draft while work or required pre-Ready verification is pending. Bind the PR
   as your host guide directs.
-- **Request verification before marking Ready.** Before sending the draft, check
+- **When the project or user requires draft verification, request it before marking Ready.** Before sending the draft, check
   every new limit or gate against the [scope and evidence rule](../master-of-puppets/references/rules.md#scope-and-limits-in-a-draft).
   Remove unsupported restrictions and move unrelated policy proposals out of
   an incident fix. Send your coordinator
@@ -167,7 +167,7 @@ Preserve required checks, branch protections and git hooks.
   blocked, report the blocker and keep the PR in draft. On `VERIFY FAILED — #<n> — <gaps>`,
   keep the PR in draft, address the gaps, validate the corrections, push and
   send a new request.
-- **Deliver the verified ordinary PR.** On
+- **Deliver the PR once its applicable gates pass.** When using coordinator verification, on
   `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`,
   mark the PR Ready. Handle hosted review findings, CI and merge conflicts.
   Enable normal auto-merge yourself when the applicable gates allow it.
@@ -180,11 +180,9 @@ Preserve required checks, branch protections and git hooks.
   - Before pushing a substantive change beyond the verified requirements,
     disable auto-merge and return the PR to draft. Agree on the new scope,
     push and validate the revised head, then request verification again.
-  - For database migrations, Terraform or infrastructure outside any
-    exception in the project’s PR rules, new customer-facing config or flags,
-    cross-stream conflicts, or an admin merge request, keep auto-merge off.
-    Send the risk to the coordinator for separate explicit approval and
-    follow the [manual approval rules](../master-of-puppets/references/rules.md).
+  - Keep auto-merge off when a user hold or project gate requires manual
+    clearance. Escalate steps beyond standing authority under the
+    [approval rules](../master-of-puppets/references/rules.md).
   - An app watch may end at merge without a merged event. Check PR state at
     each wake until MERGED. In the turn you see the merge, send `MERGED`.
     For every PR that ships a production change, including each qualifying

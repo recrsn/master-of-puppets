@@ -13,7 +13,7 @@ between versions.
 | Reach a Claude session, a Codex Desktop thread or a T3 Code thread | No app route: [README.md](README.md), "No shared route" |
 | Message a subagent | `collaboration.send_message`; `collaboration.followup_task` for new work |
 | Start a subagent | `collaboration.spawn_agent` when delegation is authorized |
-| Start an independent session (coordinators only) | Ask the user first. On yes, `codex exec "<prompt>"` with the enrollment line first in the prompt. |
+| Start an independent session (coordinators only) | When the user requests a new session, use `codex exec "<prompt>"` with the enrollment line first in the prompt. |
 | Ask the user | Plain chat |
 | Scheduled turn (heartbeat, scout tick) | The CLI has no scheduler. Tell the user: a coordinator or scout needs a host that schedules turns. A shell loop gives no agent turns. |
 | Watch a command | A background command with output saved outside the repository; read the new part each turn |

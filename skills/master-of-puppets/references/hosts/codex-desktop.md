@@ -14,7 +14,7 @@ has.
 | Read or wait for a session | `read_thread` for context; `wait_threads` for progress (carry its cursor as `afterCursor`) |
 | Message a subagent | `collaboration.send_message`; `collaboration.followup_task` for new work. These ids are not app thread ids. |
 | Start a subagent | `collaboration.spawn_agent` when delegation is authorized. Children stay part of the parent's enrollment. |
-| Start an independent session (coordinators only) | Ask the user first with the ask-user tool (task, worktree or branch, PRs). On yes, `create_thread`, with the enrollment line first in the prompt. |
+| Start an independent session (coordinators only) | When the user requests a new session, use `create_thread`, with the enrollment line first in the prompt. |
 | Ask the user | `request_user_input_async`; `request_user_input` only when the mode allows it; plain chat as the last choice |
 | Scheduled turn (heartbeat, scout tick) | `automation_update` with `kind: "heartbeat"`, attached to your thread ("Heartbeat", below) |
 | Watch a command | `exec_command`, then read it with `write_stdin` ("Watchers", below) |
@@ -43,8 +43,8 @@ comes by two routes.
 
 ## Sandbox and permissions
 
-Use per-command escalation for helper commands that need the lease server
-or network. Member CLI help runs locally. Ask the user only when the
+Use the normal execution context when it can reach the lease server or network.
+If the host restricts that access, use its per-command approval route. Member CLI help runs locally. Ask the user only when the
 escalation is refused. When `puppet.py` stays refused, a scout puts its tick
 result in its UPDATE and the coordinator records it with `member update`.
 There is no Full access requirement for new threads, heartbeats or cloud

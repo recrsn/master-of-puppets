@@ -11,7 +11,10 @@ these files, so every session that runs any copy shares one state.
 """
 import contextlib
 import datetime as dt
+from functools import lru_cache
 import hashlib
+import importlib.util
+from pathlib import Path
 import io
 import json
 import os
@@ -35,7 +38,6 @@ ROSTER = os.path.join(DIR, "roster.json")
 LEDGER = os.path.join(DIR, "ledger.jsonl")
 LIVE_MINUTES = 40
 TOOLS = ("claude", "codex", "antigravity", "t3")  # t3: another provider in a T3 Code thread, known by the thread id
-MEMBER_TOOLS = TOOLS + ("coderabbit",)  # a CodeRabbit cloud task: tracked, never messaged
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
 PEAKS = os.path.join(DIR, "peaks")
 LOG = os.path.join(DIR, "events.log")
@@ -343,8 +345,7 @@ def forward(script, argv):
         return forward_run(script, argv)
     except PermissionError as exc:
         print(f"the sandbox blocked {script} ({exc.strerror}: {exc.filename or 'the lease server'}): run this "
-              "command outside the sandbox (Codex: escalate it; Antigravity ACP: BypassSandbox), and every later "
-              "helper command too (references/hosts/)", file=sys.stderr)
+              "command outside the sandbox only through the host’s authorized approval route (references/hosts/)", file=sys.stderr)
         return 77
 
 
@@ -414,6 +415,22 @@ def read_json(path):
         return json.load(open(path))
     except (OSError, ValueError):
         return None
+
+
+# Live helper copies resolve bundled integrations from the installed release.
+_scripts = Path(__file__).resolve().parent
+if not (_scripts / "server.py").is_file():
+    _scripts = Path(server_source())
+CLOUD_PROVIDERS = {p.stem: p for p in (_scripts.parent / "references" / "cloud-providers").glob("*.py")}
+MEMBER_TOOLS = TOOLS + tuple(sorted(CLOUD_PROVIDERS))
+
+
+@lru_cache(maxsize=None)
+def cloud_adapter(provider):
+    spec = importlib.util.spec_from_file_location(provider, CLOUD_PROVIDERS[provider])
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def write_json(path, data):

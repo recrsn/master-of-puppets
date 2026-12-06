@@ -51,7 +51,7 @@ observed peak unless you tell me why the run is smaller.
 | `VERIFY REQUEST — <member> — <PR URL> — head <sha> — stream <slug> todo <id>` | Follow [Draft verification](#draft-verification). The owner supplies the validation evidence for this draft head. |
 | `TASK REQUEST — <name> — <task> — <why> — PRs <n ...\|none>` | Only coordinators start top-level sessions. Decide; to run it, `enroll` it under you and start it (SKILL.md, "Members and tasks"); it answers to you |
 | `<KIND> REQUEST — <name> — <summary> — <details>` | A custom workflow request defined in `$MACHINE_LEASE_DIR/workflows/` ("Protocol extensions", below); handle it per the workflow file, or ask the user when it needs approval |
-| `CLOUD TASK — <name> — <taskId> — <url> — <task> — PRs <n>` | `member add --tool coderabbit`, `cloud-<slug>.txt` (`references/coderabbit-cloud.md`, "Record") |
+| `CLOUD TASK — <name> — <taskId> — <url> — <task> — PRs <n>` | `member add --tool <cloud-provider>`, `cloud-<slug>.txt` (`references/coderabbit-cloud.md`, "Record") |
 | `USER SYNC — <one line>` for an explicit relay or user direction affecting shared work | `note`, `member update --latest`. Finish quietly if recording is sufficient. |
 | `REQUEST <CLASS> <id> ...` in `watch` (sent by the member's `puppet.py request`) | check and grant (`references/leases.md`, "Granting") |
 | `LEASE SIZE — <id> — <why this run is smaller than the observed peak>` | your decision: `acquire --accept-size` when the reason fits the commands, else LEASE RESIZE (`references/leases.md`, "Sizing") |
@@ -88,6 +88,7 @@ observed peak unless you tell me why the run is smaller.
 
 ## Draft verification
 
+Use this procedure for a verification requested by the user or required by the project.
 On receipt, read `coordinator.py stream todo show --name <slug> --id <id>`.
 Use a separate todo for each independently verified PR so its verdict stays
 attached to that PR. If it already passed and the follow-up stays within the
@@ -119,8 +120,8 @@ match what the verifier examined. For a stale result, request the current
 draft and evidence. Record the verdict with
 `stream todo verify --name <slug> --id <id> --status passed|failed --pr <n> --sha <sha> --note "<summary>"`.
 Send the matching reply above. For duplicate deliveries of the same request,
-reuse the recorded result. Route high-risk work through the
-[separate approval path](rules.md#pr-rules) and withhold the normal auto-merge message.
+reuse the recorded result. When an applicable [approval gate](rules.md#pr-rules) remains open,
+withhold the normal auto-merge message.
 
 After a pass the owner handles in-scope review fixes, CI and conflict
 resolution through merge. Request verification again if the work crosses

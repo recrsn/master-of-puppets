@@ -289,8 +289,8 @@ message and prints your host's app route to send it by; send it there.
   `coordinator.py enroll --task "<one line>" --stream <stream-slug> [--pr <n>]`.
   The printed kickoff line tells the new session to run `/puppet` and join you
   under its enrolled name. Put it first in the prompt of every task you start.
-  Start it as your host guide says ("Start an independent session"): ask the
-  user first, or suggest a card the user starts. Subagents need no
+  Use the host’s session-launch procedure. A user request to start that session
+  supplies the task authorization. Follow any separate host permission prompt. Subagents need no
   enrollment.
 - **Assignment and handoff briefs:** Check the lease mode in the destination host's roster.
   With leases off, tell the member to run authorized local checks directly using the
@@ -473,12 +473,12 @@ that goal and standing duties would interrupt the goal or wait behind it.
 
 ## Driving a stack
 
-1. **One active PR per stack**: the lowest open PR. Send its owner `ACTIVE`
-   and owners of higher PRs `PAUSE` (`references/protocol.md`, "Replies you
-   send").
-   PRs in different stacks that touch the same files go one at a time; `note`
-   the order.
-2. **Verify the active draft.** Its owner completes local validation, opens or
+1. **Merge in dependency order.** Activate the lowest mergeable PR. Let other
+   owners prepare, test and repair independent changes in parallel. Send
+   `PAUSE` when work would conflict with a changing dependency or an explicit
+   hold. Give the owner the reason and the condition for resuming.
+2. **Verify drafts when required by the user or project.** For these reviews,
+   the owner completes local validation, opens or
    updates the draft, and sends the evidence with
    `VERIFY REQUEST — <member> — <PR URL> — head <sha> — stream <slug> todo <id>`.
    Confirm the owner, PR, intended base and current head. Read
@@ -502,13 +502,9 @@ that goal and standing duties would interrupt the goal or wait behind it.
      `passed` and send
      `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`.
      If your setup uses CodeRabbit, see [the reviewer guidance](references/coderabbit.md).
-   - For database migrations, Terraform or infrastructure changes outside
-     any exception in the project’s PR rules, new customer-facing config or
-     flags, cross-stream conflicts, and admin merge requests, keep auto-merge
-     off. Record the separate explicit approval and follow the manual path
-     under [PR rules](references/rules.md). Report the verification result
-     without issuing the ordinary auto-merge message.
-4. **Leave delivery with the verified owner until MERGED.** The owner marks
+   - If the user, branch protection or project requires manual approval,
+     report the verdict and keep auto-merge off until the gate is satisfied.
+4. **Leave delivery with the owner until MERGED.** The owner marks
    the draft Ready, addresses hosted review, CI and merge conflicts, and
    enables normal auto-merge. Routine pushes within the verified requirements
    carry that verification forward. Only a substantive scope or behavior
@@ -524,7 +520,7 @@ that goal and standing duties would interrupt the goal or wait behind it.
    [request fields](references/protocol.md#messages-members-send).
    Retarget the next PR to the configured base if needed
    (`gh pr edit <next> --base <base>`). Send its owner `ACTIVE` to sync,
-   resolve any conflicts and request verification of that PR. Never merge a
+   resolve any conflicts and run the review process required for that PR. Never merge a
    stacked PR into its parent. At the top of the stack, drop finished PRs
    with `heartbeat --pr ...` and have owners release leases and go idle or
    leave according to their enrollment.

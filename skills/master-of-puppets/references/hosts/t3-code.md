@@ -18,7 +18,7 @@ deferred: load one by name before you call it.
 | Scheduled turn (heartbeat, scout tick) | `schedule_task`, bound to your thread; Claude may also use `CronCreate` or `ScheduleWakeup`. In Antigravity ACP, use `schedule_task` when present or its own `schedule` tool (`CronExpression` or `DurationSeconds`). A scheduled turn may not send by `t3_thread_send` ("Failures", below). Keep one schedule: note its `scheduledTaskId` and update that task in place. An overdue one-shot task (`nextRunAt` null) is still pending; never make a second one beside it. |
 | Watch a command | Claude: `Monitor`. Codex: as in [codex-desktop.md](codex-desktop.md), "Watchers". Antigravity ACP: `run_command` with `WaitMsBeforeAsync` (or `IsDaemon`), then `manage_task` to read it. `t3_background_wait` is not in every provider's set. |
 | Start a subagent | Claude `Agent`, Codex `collaboration.spawn_agent`, Antigravity ACP `invoke_subagent`, or `delegate_task` |
-| Start an independent session (coordinators only) | Ask the user first. On yes, `t3_thread_launch` with the enrollment line first in the prompt. Start each member at or below your own runtime mode ("Starting sessions", below). |
+| Start an independent session (coordinators only) | When the user requests a new session, use `t3_thread_launch` with the enrollment line first in the prompt. Start each member at or below your own runtime mode ("Starting sessions", below). |
 | Ask the user | Claude `AskUserQuestion`; Codex `request_user_input_async`; Antigravity ACP `ask_question`; plain chat as the last choice |
 | Bind a PR | `link_pull_request` with the full URL; `watch_pull_request` when asked to watch it |
 | Open the dashboard | Give the user `http://localhost:4720/` |
@@ -39,11 +39,11 @@ run, so only the final response needs retrying.
 
 ## Goal worker model
 
-When a model is specified for the goal worker, configure it at launch or on promotion and verify the returned selection. If the host rejects the switch because a turn is active, keep
-setup pending and let that turn finish. Retry when the thread is idle.
-Read back the actual provider, model and reasoning setting, then have the
-worker read back its formal session Goal. Record setup as complete only
-after both match the assignment. Keep the original thread ID throughout.
+When a specific model is required, set the provider, model and requested options
+using `target` on `create_threads` or `modelSelection` on `t3_thread_launch`.
+For an existing thread, check the current selection before configuring it.
+If an active turn prevents a required change, apply it once idle and verify
+the returned selection. Otherwise keep the host default.
 
 ## Provider switch in a thread
 
@@ -66,12 +66,9 @@ continuing the assignment.
 Some providers' terminal sandboxes (Antigravity ACP, the Codex sandbox) block
 `~/.local/state/machine-leases/`, `localhost:4720` and worktrees outside the
 project unless a command runs outside the sandbox. Member CLI help runs
-locally. Run helper commands that need the lease server
-outside the sandbox on the first try (Antigravity ACP: `BypassSandbox: true`;
-Codex: per-command escalation); never try it in the sandbox first. Keep each
-command in one plain shape so a prefix approval covers the next run:
-`python3 -I ~/.local/state/machine-leases/coordinator.py <command> ...` (or
-`puppet.py`). Use no `cd ... &&`, `timeout`, pipes or `$VARIABLES` around it.
+locally. Use the normal execution context when it can reach the server. If
+the host actually restricts access, use its authorized per-command mechanism
+for the affected helper command.
 
 ## Reading a coordinator backlog
 
@@ -152,18 +149,11 @@ receiver gets it twice.
 
 ## A member that is stale but has a running thread
 
-A thread can show an active run that has made no output for hours. A send
-with `mode: "auto"` then steers into that hung run, and nothing happens.
-
-1. Read the thread with `t3_thread_read`: the latest item and its time.
-2. When the active run made no output for more than one tick (a scout) or
-   30 minutes (a puppet), send the STATUS or the work with
-   `mode: "restart"`. It stops the hung run and starts a new turn.
-3. Otherwise send with `mode: "queue"` and wait.
-
-When every Codex thread stops at the same time, the cause is the Codex
-provider, not the members. Tell the user once, and restart the members
-together when it recovers.
+Read the latest thread activity and check for an ongoing command, a pending
+approval or a provider outage. Queue ordinary work while a turn is progressing.
+Restart a turn only when it is confirmed stuck and interruption is authorized.
+When several threads stall together, check the shared provider before
+interrupting any individual worker.
 
 ## Starting sessions
 

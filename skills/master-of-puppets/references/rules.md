@@ -8,8 +8,9 @@ that `coordinator.py` enforces (`references/setup.md`).
 
 ## Coordinator conduct
 
-- Never kill processes. Never take over an expired lease or replace a live
-  coordinator session without the user's approval.
+- Clean up processes started for the assignment within its authorized scope.
+  Get permission before interrupting another owner’s process, taking over an
+  expired lease or replacing a live coordinator.
 - Act within standing authorization for local or VM checks, read-only production
   queries, assigning fixes to their owners, and cleanup. Ask when a step needs
   new authority or a decision only the user can make.
@@ -36,7 +37,8 @@ member to cross those limits.
    passing evidence for unchanged code: a new SHA from a mechanical merge or
    formatter churn does not need a new E2E. Expand checks for concrete risk or
    failures. Open or update the draft and publish the evidence for that head.
-   Request [draft verification](protocol.md#draft-verification) before marking it Ready.
+   When the user or project requires [draft verification](protocol.md#draft-verification),
+   request it before marking Ready. Otherwise follow the repository’s review process.
    Add a concrete regression test for a reproducible defect and satisfy required
    coverage gates. Omit redundant tests such as assertions that merely repeat
    configuration literals.
@@ -45,14 +47,10 @@ member to cross those limits.
 3. After `VERIFIED`, the owner marks the draft Ready, handles hosted review,
    CI and conflicts, and enables normal auto-merge within the verified scope.
    Keep explicit user holds, branch protections and repository approval rules.
-   Database migrations, infrastructure changes (including Terraform), new
-   customer-facing configuration or flags, cross-stream conflicts, and admin
-   merges require a separate coordinator decision and the applicable human
-   approval. Keep auto-merge off for these PRs. Apply an infrastructure
-   exception only when the project's private PR rules explicitly authorize
-   it and every affected resource falls within its scope. Migration and infrastructure
-   approval here governs the merge of that PR. Once merged, it imposes no hold
-   on downstream PRs or releases. Honor any independent release or deployment gate.
+   Use the project’s approval policy for migrations, infrastructure, flags and
+   admin merges. Escalate changes beyond standing authority and resolve actual
+   ownership conflicts. A pre-merge gate ends at merge. Follow independently
+   applicable release gates.
    Enabling normal auto-merge completes coordinator clearance within the verified
    scope. The owner follows rule 7 without a second approval or SHA-pinning step.
 4. Verify each review finding against the source. Fix valid ones, explain

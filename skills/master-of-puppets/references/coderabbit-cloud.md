@@ -11,7 +11,7 @@ member row with `--tool coderabbit`, the `CLOUD` lines of
 
 For every `coderabbit code` command:
 
-- Before the first use of a subcommand, run `coderabbit code <subcommand> --help`.
+- When a subcommand or its flags are unfamiliar, consult `coderabbit code <subcommand> --help`.
   Use only the flags that it lists. `autopilot` is another name for `autofix`.
   The Coding Agent commands are in beta, so flags can change.
 - A task or a PR is a task ID or URL everywhere (`--pr` takes a number in the
@@ -157,11 +157,12 @@ In each heartbeat round, for each `coderabbit` member:
 ## Stack rules
 
 - The PR of a cloud task follows ACTIVE and PAUSE like any PR. You cannot send
-  PAUSE to a cloud task: when its PR waits for a lower PR, ask the user to
-  turn Autofix off (`decision add`). Autofix stays on only for the ACTIVE PR.
+  PAUSE to a cloud task. If repairs would conflict with an explicit hold or
+  a changing dependency, arrange to suspend those repairs within the granted
+  permissions. Independent fixes can continue.
 - The coordinator handles stack retargeting. Bind the delivered draft to
-  a workstream owner and stream todo. The owner requests draft verification
-  and takes the PR through hosted review and merge after `VERIFIED`.
+  a workstream owner. The owner follows the project’s review and merge rules,
+  including draft verification when required.
   Autofix can resolve conflicts after a retarget.
 - Leases do not apply. Cloud runs use no resources of this machine.
 - Commands that bill or change shared state run only when the user asks for

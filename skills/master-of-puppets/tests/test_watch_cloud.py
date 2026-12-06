@@ -29,6 +29,7 @@ class WatchCloud(unittest.TestCase):
             sys.modules.pop(name, None)
         self.c = importlib.import_module("coordinator")
         self.state = {"t1": "running", "t2": "done"}
+        self.read_state = self.c.cloud_state
         self.c.cloud_state = lambda tid: self.state[tid]
         self.c.nap = lambda s: (_ for _ in ()).throw(Stop())
         self.path = os.path.join(self.tmp.name, "cloud-a.txt")
@@ -50,6 +51,15 @@ class WatchCloud(unittest.TestCase):
         self.assertEqual(self.cycle(), [])  # a new watch: nothing changed
         self.state["t1"] = "done"
         self.assertEqual(self.cycle(), ["CLOUD t1 w1 done"])
+
+    def test_legacy_task_uses_bundled_provider(self):
+        provider, = self.c.CLOUD_PROVIDERS
+        adapter = self.c.cloud_adapter(provider)
+        self.assertTrue(self.c.session_link(provider, "t1").endswith("/t1"))
+        result = SimpleNamespace(stdout='{"type":"complete","task":{"status":"running"}}', stderr="")
+        with patch.object(adapter.subprocess, "run", return_value=result) as command:
+            self.assertEqual(self.read_state("t1"), "status=running")
+            self.assertIn("t1", command.call_args.args[0])
 
     def test_watch_admission_is_per_coordinator_and_released_on_exit(self):
         first = SimpleNamespace(me="first")

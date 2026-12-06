@@ -39,7 +39,7 @@ class Adopt(unittest.TestCase):
             {"name": "w2", "tool": "codex", "sessionId": "m2", "status": "paused", "prs": [], "task": "two"},
             {"name": "old", "tool": "claude", "sessionId": "m3", "status": "done", "prs": [], "task": "done one"},
             {"name": "sc", "role": "scout", "tool": "claude", "sessionId": "m4", "status": "active", "prs": [], "task": "scout"},
-            {"name": "cr", "tool": "coderabbit", "sessionId": "t1", "status": "active", "prs": [], "task": "cloud"}]
+            {"name": "cr", "tool": next(iter(self.m.CLOUD_PROVIDERS)), "sessionId": "t1", "status": "active", "prs": [], "task": "cloud"}]
         roster["streams"] = {"s-open": {"coordinator": "a", "label": "Open", "status": "open"},
                              "s-closed": {"coordinator": "a", "label": "Closed", "status": "closed"},
                              "s-other": {"coordinator": "x", "label": "Other", "status": "open"}}

@@ -49,7 +49,7 @@ A scout is read only.
   - Lease requests (`puppet.py request` refuses a scout) and pool resources (VMs).
   - Starting top-level sessions (an ephemeral or parallel read-only delegated child is allowed; it follows every rule in this section).
   - Acting on a relayed approval.
-  - A local code review tool, such as `coderabbit review`.
+  - A local code review tool.
 - Security reads are metadata only: rows, logs, metrics and monitor state. A scout never pulls sensitive payloads or private artifacts outside its authorized scope.
 - A read that needs a VM or a write is a `TASK REQUEST` to the coordinator.
 

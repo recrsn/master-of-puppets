@@ -399,9 +399,8 @@ Watchers and install
                                 server's PR poller (one conditional request per repo)
          PR-WATCHER down|up     that poller stopped (run install from the skill copy) or came back
          EXPIRED CLASS ID ...   each of C's expired leases, once, with left=N processes in its worktree
-         CLOUD <task> <member> <state>   a state change of a CodeRabbit cloud task in cloud-<C>.txt (a task
-                                id or URL, then the member name, per line), every --interval s
-                                (references/coderabbit-cloud.md)
+         CLOUD <task> <member> <state>   a state change of a hosted task in cloud-<C>.txt (a task
+                                id or URL, member name, and optional provider per line), every --interval s
   install [--allow-rollback]    from the skill copy: copy moplib.py, coordinator.py and puppet.py into the state
        dir (replacing copies that differ), remove obsolete helpers (lease.py), record this
        copy and its commit in source.json and restart the server from it. It refuses (exit 3) a copy
@@ -434,7 +433,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True  # no __pycache__ in the shared state dir
 from moplib import (
     SEND_MAX, RUN, caller, captured, coordinator_prs, cenv, forward, in_run, mark, nap, restart_server, session_identity,
-    DIR, CONFIG, MEMBER_TOOLS, SLUG, FILES, OBSOLETE, SOURCE, version_warning, PEAKS,
+    DIR, CONFIG, CLOUD_PROVIDERS, cloud_adapter, MEMBER_TOOLS, SLUG, FILES, OBSOLETE, SOURCE, version_warning, PEAKS,
     INBOX, LEDGER, PRS_STATE, PRS_EVENTS, PRS_POLL_S, CLASS_NAME, read_json, write_json, load_machine, registry,
     class_names, project_key, load_project, save_project, class_peak, typical_minutes,
     suggested_minutes, over_limit, undersized, extend_lease, now, lock, unlock, log, note,
@@ -1517,7 +1516,7 @@ def adopt_cmd(args, roster):
          + (" ".join("#" + str(n) for n in all_prs) or "none"))
     print(json.dumps({"adopted": names, "streams": streams, "prs": all_prs, "leases": leases, "prs_owned_by_other": skipped}))
     for m in moving:
-        if m.get("tool") == "coderabbit" or m.get("status") == "pending" or not m.get("sessionId"):
+        if m.get("tool") in CLOUD_PROVIDERS or m.get("status") == "pending" or not m.get("sessionId"):
             print(f"{m['name']}: no session to tell ({m.get('tool')}, {m.get('status')}); it is yours now")
             continue
         line = f"HANDOFF COMPLETE — {m['name']} — {'SCOUT JOIN' if m.get('role') == 'scout' else 'JOIN'} {me}"
@@ -1786,8 +1785,8 @@ def session_link(tool, session_id):
     """Deep link for the dashboard, from the tool and its session or thread id."""
     if not session_id:
         return None
-    if tool == "coderabbit":
-        return f"https://app.coderabbit.ai/code/tasks/{session_id}"
+    if tool in CLOUD_PROVIDERS:
+        return cloud_adapter(tool).session_link(session_id)
     return f"codex://threads/{session_id}" if tool == "codex" else f"claude://claude.ai/epitaxy/{session_id}"
 
 
@@ -4476,38 +4475,13 @@ def create_lost(cls, pool, name, since, lease_id, coordinator, queued, prefer):
                 f"{found}. Check each, then resource add {cls} --name <name>, or delete it.", coordinator)
 
 
-def cloud_state(task):
-    """One line of state for a CodeRabbit cloud task, from the last record of `coderabbit code show --agent`."""
-    try:
-        r = subprocess.run(["coderabbit", "code", "show", task, "--agent"], capture_output=True, text=True,
-                           stdin=subprocess.DEVNULL, timeout=120,
-                           env={**os.environ, "CODERABBIT_CLI_DISABLE_AUTO_UPDATE": "true"})
-    except (OSError, subprocess.TimeoutExpired) as exc:
-        return f"error {exc}"[:200]
-    last = None
-    for raw in r.stdout.splitlines():
-        try:
-            rec = json.loads(raw)
-        except ValueError:
-            continue
-        if isinstance(rec, dict) and rec.get("status") != "beta_notice":
-            last = rec
-    if not last:
-        return "error " + " ".join((r.stderr or "no record").split())[:200]
-    if last.get("type") != "complete":
-        return f"{last.get('type')} {last.get('status') or last.get('action')}: {' '.join(str(last.get('message', '')).split())[:160]}"
-    t = last.get("task") or {}
-
-    def val(v):
-        return json.dumps(v, separators=(",", ":"))[:80] if isinstance(v, (dict, list)) else str(v)
-    keys = ("status", "turnStatus", "patchStatus", "planStatus", "deliveryStatus", "pendingReason", "cancellationPending")
-    parts = [f"{k}={val(t[k])}" for k in keys if t.get(k) not in (None, "", False)]
-    if (t.get("prHealth") or {}).get("state"):
-        parts.append(f"pr={t['prHealth']['state']}")  # PR lines report the rest; other PR health fields flap
-    goal = (t.get("goalState") or {}).get("goal") or {}
-    if goal.get("status"):
-        parts.append(f"goal={goal['status']}")
-    return " ".join(parts) or "shown"
+def cloud_state(task, provider=None):
+    # Older watch lists name only the task and member.
+    if provider is None and len(CLOUD_PROVIDERS) == 1:
+        provider = next(iter(CLOUD_PROVIDERS))
+    if provider not in CLOUD_PROVIDERS:
+        return "error cloud task provider missing or unavailable"
+    return cloud_adapter(provider).cloud_state(task)
 
 
 def watch_cloud(path, interval):
@@ -4520,7 +4494,8 @@ def watch_cloud(path, interval):
             f = raw.split()
             if not f or f[0].startswith("#"):
                 continue
-            line = cloud_state(f[0].rstrip("/").rsplit("/", 1)[-1])
+            task = f[0].rstrip("/").rsplit("/", 1)[-1]
+            line = cloud_state(task, f[2]) if len(f) > 2 else cloud_state(task)
             if last.get(f[0]) != line:
                 print(f"CLOUD {f[0]} {f[1] if len(f) > 1 else '-'} {line}", flush=True)
                 last[f[0]] = line
@@ -4571,7 +4546,7 @@ def watch_stream(args):
       PR-WATCHER down|up the server's PR poller stopped or came back
       EXPIRED ...        each of my leases past its expiry, once per expiry, with left=N
     While it runs, it renews my heartbeat once a minute.
-      CLOUD ...          a state change of a CodeRabbit cloud task in cloud-<me>.txt, every --interval s"""
+      CLOUD ...          a state change of a hosted task in cloud-<me>.txt, every --interval s"""
     me = args.me
     prs_path, cloud_path = os.path.join(DIR, f"prs-{me}.txt"), os.path.join(DIR, f"cloud-{me}.txt")
     for p in (prs_path, cloud_path):
@@ -5201,7 +5176,7 @@ def main(argv=None):
     dr.add_argument("--process", action="append", help="also count processes matching this pattern (pgrep -f)")
     wa = sub.add_parser("watch")
     wa.set_defaults(_self=("me",))
-    wa.add_argument("--interval", type=int, default=180, help="seconds between CodeRabbit cloud task polls")
+    wa.add_argument("--interval", type=int, default=180, help="seconds between hosted task polls")
     sub.add_parser("install").add_argument("--allow-rollback", action="store_true",
                                            help="install even when this copy is older than the installed commit")
     args, extra = p.parse_known_args(argv)
