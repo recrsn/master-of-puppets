@@ -68,11 +68,15 @@ validation. With leases on, obtain a local BUILD grant before running tests.
 With leases off, run authorized checks directly. Set `requested_sha` from
 the sender's message, `skills_root` to the installed skills directory this
 host uses, and `lease_id` to the held BUILD grant (empty with leases off).
-Fetch from the project's remote so the requested commit is available locally.
-From the clean installation checkout, fast-forward to that commit and check
-the resulting HEAD before testing. If the checkout has already advanced
-past it, report the current SHA so the sender can confirm which revision to
-install. After tests pass, update the three active role skills from the tested
+Fetch the requested commit in the clean project checkout used for updates.
+If that checkout has already advanced past the requested commit, report its
+SHA so the sender can confirm which revision to install.
+
+Set `checkout_root` to the project checkout's repository root. The `path`
+in `source.json` records the installed scripts directory. If the host keeps
+releases pinned by SHA, prepare a separate worktree at the requested commit
+and use its root as `checkout_root`. Leave earlier releases at their recorded
+commits. After tests pass, update the three active role skills from the tested
 checkout. `coordinator.py install` updates the live helpers separately. The
 example below handles directory copies and links into the tested checkout.
 For skills managed by a package manager or links into another release, replace
@@ -90,7 +94,9 @@ refresh_roles() {
   done
 }
 work_rc=0
-git merge --ff-only "$requested_sha" &&
+test -n "${checkout_root:-}" && cd "$checkout_root" &&
+  test -f "$scripts/coordinator.py" &&
+  git merge --ff-only "$requested_sha" &&
   test "$(git rev-parse HEAD)" = "$requested_sha" &&
   python3 -B -m unittest discover -s skills/master-of-puppets/tests &&
   refresh_roles &&
