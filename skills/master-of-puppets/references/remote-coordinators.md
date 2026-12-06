@@ -57,6 +57,12 @@ checkout has since moved, include its HEAD and distinguish the earlier
 verification from current live state. Wait for the sender to request that
 newer SHA before installing it.
 
+If the sender identifies an authorized history rewrite, verify the requested
+SHA against the project's remote branch. When it matches, use a fresh clone
+for validation and installation. Preserve unpublished local work and runtime
+state. Merging the old branch back can restore the removed history. If the
+remote tip differs, report both SHAs before changing the installation.
+
 The receiver follows its own host's [lease configuration](leases.md) for
 validation. With leases on, obtain a local BUILD grant before running tests.
 With leases off, run authorized checks directly. Set `requested_sha` from

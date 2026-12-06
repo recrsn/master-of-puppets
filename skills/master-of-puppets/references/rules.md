@@ -59,6 +59,14 @@ member to cross those limits.
    unrelated, find the exact job, revision, test and first causal error.
 6. Sync with the base branch the way the project's rules or the user say.
    Ordinary push; `--force-with-lease` only when history must be replaced.
+   When asked to remove material from Git history, rewrite the affected
+   snapshots and preserve individual commits and merge parents unless the
+   user asks to squash. Before publishing, compare the rewritten graph
+   with the original and check the cleaned tip. Scan the reachable snapshots,
+   messages and commit metadata for the material being removed. If author
+   details were scrubbed, check the publishing checkout’s author and committer
+   identities before its next commit. Report any hosting-service refs that
+   still expose the removed material.
 7. Auto-merge enabled, queued and MERGED are separate states. Continue until
    the host shows MERGED with a merge SHA.
 
