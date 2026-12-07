@@ -464,6 +464,9 @@ that goal and standing duties would interrupt the goal or wait behind it.
    same population and statistic before and after rollout. A single slow request
    cannot establish the baseline median for all requests. Record the values,
    windows and evidence for each target.
+   If instrumentation changed, check how much of the difference comes from
+   recording events that already happened. For cost targets, label projected
+   savings as estimates until the agreed usage or billing signal confirms them.
    Keep the worker active if the target is missed or the signal is unavailable.
    Only the user may close the goal early or adjust the target. Record that
    decision; for an adjustment, verify the revised target before retirement.

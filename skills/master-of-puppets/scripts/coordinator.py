@@ -205,7 +205,7 @@ Roster and members (coordinators write; members send messages, and request and r
        registers a task before it starts and prints the kickoff line for its prompt. Only
        coordinators start top-level sessions; --by records the member
        whose TASK REQUEST it answers. The task answers to C, not to that member
-  join --text "JOIN — ..." [--local local_ID] [--repo owner/repo] [--project-root P] [--dry-run]
+  join --text "JOIN — ..." [--local local_ID | --session LINK] [--repo owner/repo] [--project-root P] [--dry-run]
        parses a member's JOIN line (name, tool and id, worktree, task, PRs, phase, commands,
        parent, ephemeral|long-running), or a SCOUT JOIN line (name, tool and id, worktree|none, target class, targets,
        end condition, tick, parent), runs member add --status active, then prints its WELCOME. --local: the Claude
@@ -1272,6 +1272,7 @@ def roster_cmd(args):
     elif m is None:
         print(f"{args.name} is not a member of {args.coordinator}")
         return 3
+    previous_identity = (m.get("tool"), m.get("sessionId"))
     for flag, field in (("tool", "tool"), ("session_id", "sessionId"), ("worktree", "worktree"), ("task", "task"), ("status", "status"),
                         ("stream", "stream"), ("repo", "repo"), ("parent", "parent"), ("target_class", "targetClass"),
                         ("targets", "targets"), ("tick", "tickMin"), ("end", "end"), ("life", "life")):
@@ -1308,13 +1309,15 @@ def roster_cmd(args):
                         ("stream", "stream")):
         if getattr(args, flag, None) is not None:
             row[field] = getattr(args, flag)
-    if args.session is None and (args.mcmd == "add" or args.session_id is not None or args.tool is not None):
-        row["session"] = session_link(m.get("tool"), m.get("sessionId"))
+    identity = (m.get("tool"), m.get("sessionId"))
+    if args.session is None and (args.mcmd == "add" or identity != previous_identity):
+        row["session"] = session_link(*identity, host=m.get("host")) or ""
     if (member_prs is not None or args.repo) and m.get("repo"):
         row["links"] = [{"label": f"PR #{n}", "href": f"https://github.com/{m['repo']}/pull/{n}"} for n in m.get("prs", [])]
     if args.mcmd == "add":
         row.setdefault("phase", "Watching" if role == "scout" else "Joined")
-    upsert_task(args.coordinator, args.name, row)
+    upsert_task(args.coordinator, args.name, row,
+                keep_session=args.session is None and identity == previous_identity)
     if args.mcmd == "add" and role == "scout":
         note(args.coordinator, f"scout {args.name} joined: {m.get('targetClass')} {m.get('targets', '')} "
                                f"(tick {m.get('tickMin', 15)} min, until {m.get('end') or 'long-running'})")
@@ -1784,13 +1787,24 @@ def state_path(coord):
     return os.path.join(DIR, "dashboard", f"{coord}-state.json")
 
 
-def session_link(tool, session_id):
+def needs_host_link(tool, session_id, host=None):
+    return (host == "t3-code" or tool in ("antigravity", "t3")
+            or (session_id or "").startswith(("mcp:", "thread:mcp:")))
+
+
+def session_link(tool, session_id, host=None):
     """Deep link for the dashboard, from the tool and its session or thread id."""
     if not session_id:
         return None
     if tool in CLOUD_PROVIDERS:
         return cloud_adapter(tool).session_link(session_id)
-    return f"codex://threads/{session_id}" if tool == "codex" else f"claude://claude.ai/epitaxy/{session_id}"
+    if needs_host_link(tool, session_id, host):
+        return None
+    if tool == "claude":
+        return f"claude://claude.ai/epitaxy/{session_id}"
+    if tool == "codex":
+        return f"codex://threads/{session_id}"
+    return None
 
 
 def github_repo(worktree):
@@ -1801,7 +1815,7 @@ def github_repo(worktree):
     return hit.group(1) if hit else None
 
 
-def upsert_task(coord, task_id, fields):
+def upsert_task(coord, task_id, fields, *, keep_session=False):
     """Create or update the dashboard row for a member in dashboard/<coord>-state.json."""
     path = state_path(coord)
     data = read_json(path) or {}
@@ -1810,6 +1824,8 @@ def upsert_task(coord, task_id, fields):
     if row is None:
         row = {"id": task_id}
         tasks.append(row)
+    if keep_session and row.get("session"):
+        fields.pop("session", None)
     row.update({k: v for k, v in fields.items() if v is not None})
     data["updated"] = now().strftime("%H:%MZ")
     write_json(path, data)
@@ -3523,8 +3539,14 @@ def join_cmd(args):
             argv += ["--pr", *map(str, j["prs"])]
     if j["parent"]:
         argv += ["--parent", j["parent"]]
-    if args.local:
-        argv += ["--session", session_link("claude", args.local)]
+    if args.session is not None:
+        argv += ["--session", args.session]
+    elif args.local:
+        link = session_link("claude", args.local)
+        if not link:
+            print("--local needs a Claude desktop session ID; use --session for a host link")
+            return 2
+        argv += ["--session", link]
     if args.repo:
         argv += ["--repo", args.repo]
     if args.dry_run:
@@ -4882,7 +4904,9 @@ def main(argv=None):
     jn = sub.add_parser("join", help="member add from a member's JOIN line, then print its WELCOME")
     jn.set_defaults(_self=("coordinator",))
     jn.add_argument("--text", required=True, help="the JOIN line as the member sent it")
-    jn.add_argument("--local", help="the Claude desktop session id (local_...) for the dashboard link")
+    destination = jn.add_mutually_exclusive_group()
+    destination.add_argument("--session", help="dashboard session link returned by the member's host")
+    destination.add_argument("--local", help="the Claude desktop session id (local_...) for the dashboard link")
     jn.add_argument("--repo", help="owner/repo for PR links; default: the worktree's GitHub origin")
     jn.add_argument("--project-root", help="for the project rules and lease sizes; default: the member's worktree")
     jn.add_argument("--dry-run", action="store_true", help="print the parsed fields and the member add, change nothing")

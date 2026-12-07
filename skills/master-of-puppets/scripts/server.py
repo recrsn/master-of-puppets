@@ -312,7 +312,7 @@ def shell(current, host, main):
 def open_button(href):
     if not href or href.startswith("#"):
         return ""
-    label = ("Open session" if href.startswith(("claude://", "codex://"))
+    label = ("Open session" if href.startswith(("claude://", "codex://", "t3-thread://"))
              else "Open task" if "/code/tasks/" in href else "Open")
     return f'<a class="btn" href="{e(href)}">{label}</a>'
 
@@ -412,6 +412,13 @@ def render_page(host):
 
     tasks = {(coord, t.get("id", "")): t for coord, src in sources.items() for t in src.get("tasks", [])}
     member_of = {(coord, m.get("name")): m for coord, mlist in members.items() for m in mlist}
+    # Older dashboards guessed a desktop URL from a hosted thread's identity.
+    for key, task in tasks.items():
+        member = member_of.get(key, {})
+        sid = member.get("sessionId")
+        if sid and coordinator_cmds.needs_host_link(member.get("tool"), sid, member.get("host")):
+            if task.get("session") in (f"claude://claude.ai/epitaxy/{sid}", f"codex://threads/{sid}"):
+                task.pop("session")
     scouts = {k: m for k, m in member_of.items() if m.get("role") == "scout"}
     scout_rows = {k: tasks.pop(k, {}) for k in scouts}  # scouts have their own section, not the work board
 

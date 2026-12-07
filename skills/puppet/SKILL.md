@@ -477,7 +477,10 @@ Both kinds of goal assignment are finite. After its PRs merge and its
 production changes are verified live, run the agreed query over a comparable
 production window. For each required target, report the baseline and observed
 value with a link or reproducible query. Keep the population filters and
-aggregation the same on both sides. If they differ, identify which target
+aggregation the same on both sides. For coverage, count distinct eligible
+items with the outcome and use that same cohort as the denominator. If
+instrumentation changed, distinguish newly observed events from a change in
+behavior. If the populations differ, identify which target
 still needs a comparable measurement. If the target is missed or evidence is
 unavailable, remain active and report the gap. Only the user may close the
 goal early or adjust its target; verify an adjusted target before claiming

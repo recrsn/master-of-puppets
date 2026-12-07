@@ -109,6 +109,11 @@ A permission denial stops the sequence at any step (see Failures).
 Coordinator assignments to members use `mode: "queue"` except for the
 stale-thread case below.
 
+When recording a JOIN, pass the dashboard link returned by the host with
+`coordinator.py join --text "<JOIN line>" --session "<thread link>"`.
+Keep the provider session ID in the JOIN. For an existing dashboard row,
+set its link with `member update --name <member> --session "<thread link>"`.
+
 ## Remote coordinators
 
 Use this route between coordinators. Each coordinator manages its own
