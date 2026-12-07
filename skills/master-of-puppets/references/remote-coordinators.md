@@ -162,6 +162,11 @@ idle until there is work.
    last verified cursor, open alerts and gaps. Send the contents or an
    accessible artifact. A socket, local file path or worktree on the sending
    machine cannot serve as the transfer.
+   For a private file, create an owner-only temporary directory on each host
+   before writing or copying the file there. Verify the received checksum
+   before reporting delivery. If the requested route is unavailable and the
+   requester asked for a fallback proposal, report the blocker and proposed
+   route. Use the alternative once authorized for that file and destination.
 2. The receiver verifies the scope and sends
    `CUSTODY ACCEPTED — <receiver> owns <scope> — <local successor or pending>`.
    If it cannot take custody, it tells the sender why. Until acceptance,
