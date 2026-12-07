@@ -4,6 +4,7 @@ Each test runs in its own empty MACHINE_LEASE_DIR; nothing touches the live stat
 from concurrent.futures import ThreadPoolExecutor
 import importlib
 import io
+import json
 import os
 import sys
 import tempfile
@@ -200,12 +201,14 @@ class ScoutState(unittest.TestCase):
         self.assertNotIn("EARLY", self.scout("tick"))
 
     def test_a_note_adds_to_the_state_without_a_tick(self):
-        self.scout("tick", "--state", "cursor 100")
-        tick_at = self.m.scout_state("sc")["tickAt"]
+        checkpoint = "cursor 100\n" * 2000
+        tick_at = self.tick("--state", checkpoint)["tickAt"]
         out = self.scout("note", "--text", "REGISTER #7")
-        self.assertIn("cursor 100 | REGISTER #7", out)
-        st = self.m.scout_state("sc")
-        self.assertEqual((st["tickAt"], st["state"]["text"]), (tick_at, "cursor 100 | REGISTER #7"))
+        self.assertNotIn("cursor 100", out)
+        self.assertIn("REGISTER #7", out)
+        st = json.loads(self.scout("show"))
+        self.assertEqual(st["state"]["text"], checkpoint + " | REGISTER #7")
+        self.assertEqual(st["tickAt"], tick_at)
         self.assertNotIn("EARLY", out)
 
 if __name__ == "__main__":

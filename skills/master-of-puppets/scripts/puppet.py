@@ -614,7 +614,7 @@ def scout_cmd(args):
     elif args.scmd == "note":  # add to the state between ticks (a coordinator's REGISTER, say): no tick, so no EARLY
         old = (st.get("state") or {}).get("text") or ""
         st["state"] = {"at": t, "text": f"{old} | {args.text}" if old else args.text}
-        out = f"state: {st['state']['text']}\nno tick recorded; the next tick --state replaces it, so carry what still matters"
+        out = f"note added: {args.text}\nno tick recorded; the next tick --state replaces it, so carry what still matters"
     elif args.scmd == "paused":
         if args.clear:
             st.pop("pausedSince", None)
