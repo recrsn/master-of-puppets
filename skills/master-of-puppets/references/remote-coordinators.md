@@ -81,8 +81,8 @@ checkout. `coordinator.py install` updates the live helpers separately. The
 example below handles directory copies and links into the tested checkout.
 For skills managed by a package manager or links into another release, replace
 `refresh_roles` with the host's install or relink step for that exact checkout.
-Run the following as a shell script, including any additional required checks
-before installation.
+Run the following as a shell script. Include any additional required checks
+and any skill validators the peer requested in the test chain before installation.
 
 ```sh
 scripts=skills/master-of-puppets/scripts
@@ -117,8 +117,9 @@ exit "$release_rc"
 The verifier checks the commit in `source.json`, every tracked file in the three
 installed skills, the three live helpers and the server's health response.
 If it prints usage or fails, keep that result through diagnostics and lease
-release. Reply once with the observed revision and result. If the peer also
-asks about the coordinator or its watcher, report the latest heartbeat or
+release. Reply once with the observed revision and verifier result. For each
+requested validator, name the roles checked and the outcome, including any
+roles skipped. If the peer asks about the coordinator or its watcher, report the latest heartbeat or
 watcher connection you verified for that coordinator. Mark each requested
 check you could not verify as unverified. Until the peer replies with its
 installation result, report that installation as unconfirmed.
