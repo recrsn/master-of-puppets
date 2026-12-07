@@ -22,6 +22,12 @@ gives the class and the targets when it enrolls the scout.
 Out of scope: member silence (the coordinator's heartbeat covers it), and
 memory or rule drift.
 
+Before reporting a revision as serving, check where production traffic goes
+for each target you name, using its current route or revision-tagged traffic.
+Record the observation time and any split between revisions. If you have only
+a successful deployment receipt, report deployment success and leave serving
+status unverified for that target.
+
 When reporting release locks, get each environment's lock identifier from the active
 release workflow or its configuration. Report a lock as absent only when a
 lookup of that exact resource confirms absence. If the identifier or read

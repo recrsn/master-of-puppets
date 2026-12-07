@@ -153,6 +153,10 @@ Preserve required checks, branch protections and git hooks.
 - **ACTIVE — #n**: work #n to MERGED. The coordinator retargets stacked PRs.
 - **PAUSE — #n**: stop repairs, updates from the base branch and automatic
   PR repair on #n until ACTIVE. Disable auto-merge if it was enabled.
+- When several owners are responding to the same incident, check the latest
+  remote base and open fixes for the failing behavior before opening a PR.
+  If an existing fix covers it, send any new evidence to its owner. Open a
+  separate PR for a remaining defect and describe what the first fix misses.
 - **Prepare the draft.** Run the [applicable local checks](../master-of-puppets/references/rules.md).
   Commit, push, and open or update the PR within the authority granted.
   Use a draft while work or required pre-Ready verification is pending. Bind the PR
