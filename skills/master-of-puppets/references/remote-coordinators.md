@@ -79,10 +79,18 @@ and use its root as `checkout_root`. Leave earlier releases at their recorded
 commits. After tests pass, update the three active role skills from the tested
 checkout. `coordinator.py install` updates the live helpers separately. The
 example below handles directory copies and links into the tested checkout.
+If an active role links into a checkout that must advance, leave that
+checkout at its current revision during validation. Prepare a detached
+worktree at `requested_sha` and set `validation_root` to its absolute path.
+Keep `checkout_root` pointed at the live checkout. Moving it earlier would
+expose the new skill files even if a validator failed and the installer
+never ran. For directory copies or a checkout already at the requested
+revision, use the prepared target checkout for both roots.
 For skills managed by a package manager or links into another release, replace
 `refresh_roles` with the host's install or relink step for that exact checkout.
-Run the following as a shell script. Include any additional required checks
-and any skill validators the peer requested in the test chain before installation.
+Run the following as a shell script with absolute paths for both roots.
+Run requested skill validators with their dependencies in the validation
+worktree before the full suite. Include any other required checks there.
 
 ```sh
 scripts=skills/master-of-puppets/scripts
@@ -94,11 +102,16 @@ refresh_roles() {
   done
 }
 work_rc=0
-test -n "${checkout_root:-}" && cd "$checkout_root" &&
+test -n "${validation_root:-}" && cd "$validation_root" &&
   test -f "$scripts/coordinator.py" &&
-  git merge --ff-only "$requested_sha" &&
+  test -z "$(git status --porcelain)" &&
   test "$(git rev-parse HEAD)" = "$requested_sha" &&
   python3 -B -m unittest discover -s skills/master-of-puppets/tests &&
+  test -n "${checkout_root:-}" && cd "$checkout_root" &&
+  test -f "$scripts/coordinator.py" &&
+  test -z "$(git status --porcelain)" &&
+  git merge --ff-only "$requested_sha" &&
+  test "$(git rev-parse HEAD)" = "$requested_sha" &&
   refresh_roles &&
   python3 -I "$scripts/coordinator.py" install &&
   python3 -I "$scripts/verify_install.py" "$requested_sha" "$skills_root" || work_rc=$?
