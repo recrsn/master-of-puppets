@@ -42,6 +42,10 @@ member to cross those limits.
    Add a concrete regression test for a reproducible defect and satisfy required
    coverage gates. Omit redundant tests such as assertions that merely repeat
    configuration literals.
+   If an infrastructure change introduces a privileged operation, use available
+   read-only evidence to check whether the identity that applies the change
+   can perform it in each affected environment. Report any unconfirmed
+   permissions with the plan results. Route needed grants to the authorized owner.
 2. The PR description follows the repository's template. Keep mock, type and
    unit results separate from real E2E.
 3. After `VERIFIED`, the owner marks the draft Ready, handles hosted review,

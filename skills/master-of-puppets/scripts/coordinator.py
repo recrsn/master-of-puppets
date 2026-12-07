@@ -1292,11 +1292,14 @@ def roster_cmd(args):
         m["priority"] = args.priority
         moved = reprioritize(args.coordinator, args.name, args.priority)
         note(args.coordinator, f"{args.name} priority {args.priority}")
-    if args.pr is not None:
-        m["prs"] = args.pr
+    member_prs = args.pr
+    if member_prs is None and 0 in (m.get("prs") or []):
+        member_prs = m["prs"]  # Older JOINs could record "PRs 0" as a PR claim.
+    if member_prs is not None:
+        m["prs"] = [number for number in member_prs if number != 0]
         if not m.get("repo") and m.get("worktree"):
             m["repo"] = github_repo(m["worktree"])
-        if args.pr and not m.get("repo"):
+        if m["prs"] and not m.get("repo"):
             print(f"warning: no GitHub repo for {args.name}; PR links need --repo owner/repo", file=sys.stderr)
     m["updatedAt"] = now().isoformat()
     save_roster(roster)
@@ -1307,7 +1310,7 @@ def roster_cmd(args):
             row[field] = getattr(args, flag)
     if args.session is None and (args.mcmd == "add" or args.session_id is not None or args.tool is not None):
         row["session"] = session_link(m.get("tool"), m.get("sessionId"))
-    if (args.pr is not None or args.repo) and m.get("repo"):
+    if (member_prs is not None or args.repo) and m.get("repo"):
         row["links"] = [{"label": f"PR #{n}", "href": f"https://github.com/{m['repo']}/pull/{n}"} for n in m.get("prs", [])]
     if args.mcmd == "add":
         row.setdefault("phase", "Watching" if role == "scout" else "Joined")
@@ -3460,7 +3463,11 @@ def parse_join(text):
     if not re.match(r"(?i)prs?\b", prs_field) or not parent.lower().startswith("parent"):
         raise ValueError(f"the fifth field from the end must be PRs ... and the one before the last parent <name|none>: {JOIN_FORMAT}")
     base = re.search(r"\(base ([^)\s]+)\)", prs_field)
-    prs = [] if re.match(r"(?i)prs?\s+none\b", prs_field) else [int(n) for n in re.findall(r"#?\b(\d+)\b", re.sub(r"\(base [^)]*\)", "", prs_field))]
+    pr_list = re.sub(r"\(base [^)]*\)", "", prs_field)
+    prs = []
+    if not re.match(r"(?i)prs?\s+none\b", pr_list):
+        numbers = map(int, re.findall(r"#?\b(\d+)\b", pr_list))
+        prs = [number for number in numbers if number > 0]
     parent = parent.split(None, 1)[1].strip() if len(parent.split()) > 1 else "none"
     return {"name": parts[1], "tool": tool, "sessionId": sid.strip(), "worktree": parts[3].split()[0],
             "task": " — ".join(parts[4:-5]), "prs": prs, "base": base.group(1) if base else None,

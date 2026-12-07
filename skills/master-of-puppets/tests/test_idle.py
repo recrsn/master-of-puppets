@@ -67,6 +67,23 @@ class Idle(unittest.TestCase):
         self.assertIn("You are long-running", out)
         self.assertEqual(self.member()["life"], "long-running")
 
+    def test_join_ignores_zero_pr_numbers(self):
+        for field, expected in (("PRs 0 (base release-2)", []),
+                                ("PRs #7, 0, #12 (base release-2)", [7, 12])):
+            with self.subTest(field=field):
+                code, out = self.join(prs=field)
+                self.assertEqual(code, 0, out)
+                self.assertEqual(self.member().get("prs", []), expected)
+
+    def test_rejoin_removes_legacy_zero_and_preserves_assigned_pr(self):
+        self.join(prs="PRs #7")
+        roster = self.m.load_roster()
+        roster["members"]["a"][0]["prs"] = [7, 0]
+        self.m.save_roster(roster)
+        code, out = self.join(prs="PRs 0")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(self.member()["prs"], [7])
+
     def test_standing_member_keeps_its_role(self):
         self.join()
         for argv in (["enroll", "--name", "gw", "--task", "new task"], ["leave", "--name", "gw"]):

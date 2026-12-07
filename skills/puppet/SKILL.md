@@ -80,6 +80,8 @@ Send one message to the coordinator:
 JOIN — <name> — <tool> <session id> — <worktree> — <task> — PRs <n> (base <b>) ... — <phase> — <planned heavy commands> — parent none — <ephemeral|long-running>
 ```
 
+Use `PRs none` when you have no pull requests.
+
 The parent field is always `parent none`: you answer to the coordinator, even
 when another member's session started yours.
 
