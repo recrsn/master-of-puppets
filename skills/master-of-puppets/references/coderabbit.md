@@ -9,8 +9,9 @@ For CodeRabbit cloud tasks and Autofix, read
 After the draft passes [coordinator verification](protocol.md#draft-verification)
 and is eligible for normal auto-merge, send
 `VERIFIED — #<n> — ready for CodeRabbit and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`.
-The owner marks the PR Ready for hosted review. It handles findings and CI and
-enables normal auto-merge under the repository's merge rules.
+The owner marks the PR Ready. When hosted reviews run automatically on Ready
+or push, let those events start the review. The owner handles findings and CI,
+then enables normal auto-merge under the repository's merge rules.
 
 ## Read its review
 
@@ -31,11 +32,13 @@ enables normal auto-merge under the repository's merge rules.
 ## Act on findings
 
 The owner of the PR handles each finding (`rules.md`, rule 4): verify it
-against the source, fix a valid one, explain why a finding is skipped, and
-resolve the thread only after the fix is pushed. The coordinator does not fix
-findings.
+against the source, fix a valid one and explain why a finding is skipped.
+Push the fix and let hosted review resolve addressed threads. After approval,
+resolve any addressed threads still open directly on GitHub. Keep unresolved
+findings open. Do not post automatic `@coderabbitai review` or
+`@coderabbitai resolve` comments.
 
 ## Local review
 
-`coderabbit review` reviews local changes and uses the organization's review
-quota. Run it only when the user asks for it. A scout never runs it.
+Local review uses the organization's review quota. It requires an explicit
+user request and a project policy that permits it. Scouts use hosted results.

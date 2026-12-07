@@ -522,13 +522,15 @@ that goal and standing duties would interrupt the goal or wait behind it.
    `DEPLOY REQUEST` to the PR URL and merge SHA. If it is missing or
    incomplete, ask the owner for the request or missing fields in the same
    turn. Record the request and check whether a release already includes the
-   merge SHA for the requested targets. For outstanding changes, check what
-   triggers the project's normal release. If it starts automatically, track
-   inclusion. If it needs a manual start, dispatch it when authorized or
-   route it to the authorized operator. A read-only scout can monitor either
-   rollout. Batch eligible requests according to project policy, respect
-   ordering and gates, and record the reason for any deferral. Apply the
-   project's policy to partial rollouts. See the
+   merge SHA for the requested targets. The coordinator owns the release
+   decision. Check work in flight across owners for dependencies that affect
+   timing. Batch eligible requests according to project policy, respect
+   ordering and gates, and record the reason for any deferral. If the release
+   starts automatically, track inclusion. If it needs a manual start,
+   dispatch it when authorized or route it to the authorized operator.
+   When assigning a scout, send a monitoring brief with the merge SHA,
+   targets and observations to report. Keep the deploy request with the
+   coordinator. Apply the project's policy to partial rollouts. See the
    [request fields](references/protocol.md#messages-members-send).
    Retarget the next PR to the configured base if needed
    (`gh pr edit <next> --base <base>`). Send its owner `ACTIVE` to sync,
