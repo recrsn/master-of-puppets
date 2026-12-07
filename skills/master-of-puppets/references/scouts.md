@@ -33,6 +33,11 @@ release workflow or its configuration. Report a lock as absent only when a
 lookup of that exact resource confirms absence. If the identifier or read
 cannot be verified, report the lock state as unknown.
 
+If a release was retried between checks, read the intervening attempts and
+the results of jobs for the targets you watch. A successful retry can leave
+a target job failed or skipped. Use available lock history to date any hold
+that cleared between checks. Report what recovered and what still needs an owner.
+
 For a compliance watch, compare each observed production-shipping merge with
 the owner's messages to its coordinator. Look for an explicit `DEPLOY REQUEST`
 in the merge turn matching the [required fields](protocol.md#messages-members-send).

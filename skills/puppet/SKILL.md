@@ -200,6 +200,9 @@ Preserve required checks, branch protections and git hooks.
     both regions serve healthy traffic but only one recorded a fallback event,
     report healthy traffic in both and a verified fallback in that one region.
     Mark the behavior unconfirmed wherever the available signals show only health.
+    When citing canary results to widen a rollout, give the number of requests
+    that exercised the changed path and their outcomes. If that count is zero
+    or unknown, say so.
 - Report raw failures. Never weaken tests or rerun flakes to green.
 - For each PR in a stack, report the checks the watcher actually covered.
   If it checked only required checks, say “required checks passed” for that
