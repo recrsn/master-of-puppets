@@ -226,6 +226,12 @@ Remove a retired route with `helper remove --resource issue-search`.
 The host registry persists in the roster and appears in `round` and `status`.
 Keep credentials out of the registry.
 
+When a helper moves or retires, check the machine and project rules and
+any saved instructions that name its old destination. Update those routes
+at their original scope and preserve the access limits. Where a helper
+still provides the capability, refer callers to its registered resource
+name so the next move only requires a registry update.
+
 Helpers stay idle between calls. Register them here without enrolling them
 as workstreams, goal workers or scouts. They hold no PRs or leases, have no
 tick or heartbeat obligation, and do not count as silent members.

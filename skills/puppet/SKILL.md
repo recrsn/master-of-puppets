@@ -215,6 +215,10 @@ Preserve required checks, branch protections and git hooks.
     When citing canary results to widen a rollout, give the number of requests
     that exercised the changed path and their outcomes. If that count is zero
     or unknown, say so.
+    If monitoring spans a rollout or flag change, split the results at the
+    time each target began serving the new state. Count only that interval
+    toward a requested post-rollout observation period. Report any time
+    still due or any target for which exposure time is unknown.
 - Report raw failures. Never weaken tests or rerun flakes to green.
 - For each PR in a stack, report the checks the watcher actually covered.
   If it checked only required checks, say “required checks passed” for that
