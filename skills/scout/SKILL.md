@@ -89,7 +89,7 @@ Use the helper commands below. Consult local `--help` for the installed version.
 ```
 puppet.py scout tick    --name N [--state "<cursor>" | --file checkpoint.txt] [--reread]
 puppet.py scout alert   --name N --fingerprint <id:cause> --severity P0|P1|P2 [--kind gap] --text "<one line>"
-puppet.py scout resolve --name N --fingerprint <id:cause> [--text "<why>"]
+puppet.py scout resolve --name N --fingerprint <id:cause> [--accepted] [--text "<why>"]
 puppet.py scout show    --name N        # your state: never read scouts/<name>.json yourself
 puppet.py scout note    --name N --text "<line>"   # add to your state between ticks (a REGISTER, say): no tick, no jq
 puppet.py route                         # look up or refresh the coordinator route
@@ -141,7 +141,7 @@ Read the full output of `scout tick` for alerts and missed windows.
      separate GAP and leave the incident and its last observation time intact.
      Follow the GAP retry interval in step 5. `OLD` can remain visible while
      access is blocked, even when the tick also prints `UNHANDLED`.
-   - Resolve an accepted or out-of-scope alert with the reason in `--text`.
+   - Resolve an accepted or out-of-scope alert immediately with `--accepted --text "<reason>"` (bypasses the 2-clean-tick recovery wait).
    When `puppet.py` cannot run (a sandbox refuses it and escalation is refused), say so in a GAP once, then put each tick's changes in your message; your coordinator records them.
 7. At the start of the turn, ensure the next wakeup is scheduled using
    the “Scheduled turn” row of your host guide. Update your existing task

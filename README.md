@@ -95,7 +95,7 @@ state code both share) and `server.py` (dashboard, with the page shell
 - `ps` and `lsof` for worktree process and listener checks
 - Python 3.10 or later
 - GitHub CLI (`gh`), authenticated, for PR state and stack moves
-- Claude Code or Codex (CLI or Desktop); use the routes available in your agent
+- Claude Code, Codex, or Antigravity (CLI or Desktop); use the routes available in your agent
 
 ## Install
 
@@ -124,7 +124,20 @@ npx skills remove --global \
   --skill governor --skill helper --skill puppet --skill scout
 ```
 
-From a local clone, link the skills instead so edits apply at once:
+Antigravity (`agy`) reads `.agents/skills/` inside a project, but globally it
+reads `~/.gemini/config/skills/` rather than `~/.agents/skills/`. Link every
+installed role into `~/.gemini/config/skills/` (or register `~/.agents/skills`
+in `~/.gemini/config/skills.json` via `{"entries": [{"path": "~/.agents/skills"}]}`):
+
+```bash
+mkdir -p "$HOME/.gemini/config/skills"
+for role in master-of-puppets coordinator master governor helper puppet scout; do
+  ln -sfn "$HOME/.agents/skills/$role" "$HOME/.gemini/config/skills/$role"
+done
+```
+
+From a local clone, link the skills instead so edits apply at once (repeat for
+`~/.gemini/config/skills` if you use Antigravity):
 
 ```bash
 for role in master-of-puppets coordinator master governor helper puppet scout; do

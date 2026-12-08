@@ -108,5 +108,33 @@ class Rollback(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn(str(stale), result.stderr)
 
+    def test_verifier_checks_provider_symlink_roots(self):
+        skills = Path(self.repo, "skills")
+        scripts = skills / "master-of-puppets" / "scripts"
+        scripts.mkdir(parents=True)
+        for name in ("moplib.py", "verify_install.py"):
+            shutil.copy(Path(SCRIPTS, name), scripts / name)
+        for role in ("puppet", "coordinator"):
+            role_file = skills / role / "SKILL.md"
+            role_file.parent.mkdir()
+            role_file.write_text(f"{role} instructions")
+        self.git("add", "skills")
+        commit = self.commit("with roles")
+        self.installed(commit)
+
+        canonical = Path(self.tmp.name, "agents-skills")
+        shutil.copytree(skills, canonical)
+        provider_root = Path(self.tmp.name, "provider-skills")
+        provider_root.mkdir()
+        # Only older roles are symlinked; the newly added coordinator role is missing.
+        (provider_root / "master-of-puppets").symlink_to(canonical / "master-of-puppets")
+        (provider_root / "puppet").symlink_to(canonical / "puppet")
+
+        result = subprocess.run([sys.executable, "-I", scripts / "verify_install.py",
+                                 commit, canonical, provider_root],
+                                capture_output=True, text=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn(str(provider_root / "coordinator" / "SKILL.md"), result.stderr)
+
 if __name__ == "__main__":
     unittest.main()

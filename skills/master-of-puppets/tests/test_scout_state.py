@@ -11,7 +11,7 @@ import tempfile
 import threading
 import unittest
 import warnings
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 
 SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
 
@@ -210,6 +210,22 @@ class ScoutState(unittest.TestCase):
         self.assertEqual(st["state"]["text"], checkpoint + " | REGISTER #7")
         self.assertEqual(st["tickAt"], tick_at)
         self.assertNotIn("EARLY", out)
+
+    def test_accepted_resolve_closes_immediately_with_reason(self):
+        self.assertIn("NEW", self.scout("alert", "--fingerprint", "f1", "--severity", "P2", "--text", "x"))
+        self.assertIn("NOT YET", self.scout("resolve", "--fingerprint", "f1"))
+        err = io.StringIO()
+        with redirect_stderr(err):
+            rc = self.p.main(["scout", "resolve", "--coordinator", "a", "--name", "sc",
+                              "--fingerprint", "f1", "--accepted"])
+        self.assertEqual(rc, 2)
+        self.assertIn("--text", err.getvalue())
+        self.assertEqual(len(json.loads(self.scout("show"))["openAlerts"]), 1)
+        out = self.scout("resolve", "--fingerprint", "f1", "--accepted", "--text", "accepted by coordinator")
+        self.assertIn("RESOLVED (accepted)", out)
+        st = json.loads(self.scout("show"))
+        self.assertEqual(st["openAlerts"], [])
+        self.assertEqual(st["resolvedWhy"]["f1"], "accepted by coordinator")
 
 if __name__ == "__main__":
     unittest.main()

@@ -31,6 +31,10 @@ PR watch notifications and “Background activity updated” messages can arrive
 as user turns. Inspect the result and take any required action. A command
 starting or finishing, or a check on an unchanged PR, needs no progress
 message or local recap. Report material changes under your role's reporting rules.
+When a PR watch is active on your thread, do not chain in-run `schedule` timers
+or keep a single reactive turn open indefinitely: queued PR-watch notifications
+cannot run while a turn stays open. End the turn cleanly and use `schedule_task`
+or let PR-watch and coordinator messages wake a fresh turn.
 
 After an uneventful scheduled round, finish with an empty final response.
 If Antigravity ACP rejects the empty response because it requires text or a

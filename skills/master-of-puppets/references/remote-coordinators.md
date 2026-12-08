@@ -78,7 +78,13 @@ releases pinned by SHA, prepare a separate worktree at the requested commit
 and use its root as `checkout_root`. Leave earlier releases at their recorded
 commits. After tests pass, update the active role skills from the tested
 checkout. `coordinator.py install` updates the live helpers separately. The
-example below handles directory copies and links into the tested checkout.
+example below handles directory copies, links into the tested checkout, and
+provider-specific skill directories that symlink into `skills_root` (for
+example `~/.claude/skills` for Claude Code and `~/.gemini/config/skills` for
+Antigravity; set `provider_skill_roots` to the space-separated list of those
+directories on this host, or leave it empty). Passing those directories to
+`verify_install.py` ensures newly added roles are symlinked for every active
+provider, not only copied into `skills_root`.
 If an active role links into a checkout that must advance, leave that
 checkout at its current revision during validation. Prepare a detached
 worktree at `requested_sha` and set `validation_root` to its absolute path.
@@ -94,11 +100,20 @@ worktree before the full suite. Include any other required checks there.
 
 ```sh
 scripts=skills/master-of-puppets/scripts
+provider_skill_roots=${provider_skill_roots:-}
 refresh_roles() {
   for role in master-of-puppets coordinator master governor helper puppet scout; do
     dest="$skills_root/$role"
-    if [ "skills/$role" -ef "$dest" ]; then continue; fi
-    mkdir -p "$dest" && cp -R "skills/$role/." "$dest/" || return 1
+    if ! [ "skills/$role" -ef "$dest" ]; then
+      mkdir -p "$dest" && cp -R "skills/$role/." "$dest/" || return 1
+    fi
+    for root in $provider_skill_roots; do
+      [ -d "$root" ] || continue
+      link="$root/$role"
+      if ! [ "$dest" -ef "$link" ]; then
+        ln -sfn "$dest" "$link" || return 1
+      fi
+    done
   done
 }
 work_rc=0
@@ -114,7 +129,7 @@ test -n "${validation_root:-}" && cd "$validation_root" &&
   test "$(git rev-parse HEAD)" = "$requested_sha" &&
   refresh_roles &&
   python3 -I "$scripts/coordinator.py" install &&
-  python3 -I "$scripts/verify_install.py" "$requested_sha" "$skills_root" || work_rc=$?
+  python3 -I "$scripts/verify_install.py" "$requested_sha" "$skills_root" $provider_skill_roots || work_rc=$?
 
 release_rc=0
 if [ -n "$lease_id" ]; then

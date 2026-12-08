@@ -77,7 +77,7 @@ Usage: python3 -I puppet.py <command> ...
        a scout's own watch state file, scouts/NAME.json, which C's heartbeat and the dashboard read.
        tick [--state TEXT] [--summary TEXT]: a check (QUIET ticks, the tick state and the daily summary go here, never in a message).
        alert --fingerprint F --severity P0|P1|P2 [--kind alert|gap] --text TEXT: prints NEW or
-       ESCALATED (send it) or SEEN (do not send it again). resolve --fingerprint F: prints RESOLVED
+       ESCALATED (send it) or SEEN (do not send it again). resolve --fingerprint F [--accepted --text WHY]: prints RESOLVED
        (send UPDATE recovered). paused [--clear]: a send returned Paused. Never a secret in TEXT.
        A scout holds no leases: request refuses it (exit 3)
 """
@@ -596,14 +596,19 @@ def scout_cmd(args):
                         "severity": args.severity if worse else old["severity"]})
         st["lastTick"] = t
     elif args.scmd == "resolve":
+        accepted = bool(getattr(args, "accepted", False))
+        if accepted and not (args.text or "").strip():
+            print("scout resolve --accepted requires --text explaining why the alert is accepted or out of scope", file=sys.stderr)
+            return 2
         cur = next((a for a in st["openAlerts"] if a["fingerprint"] == args.fingerprint), None)
         quiet = (now() - dt.datetime.fromisoformat(cur["lastSeen"])).total_seconds() / 60 if cur else 0
         slack = max(2, 0.1 * tick_min)  # a scheduled tick starts a little early: exact 2 * tick_min failed every time
-        early = cur and quiet < 2 * tick_min - slack  # the 2-clean-tick rule: one good read after a flaky one is not recovery
+        early = (not accepted) and cur and quiet < 2 * tick_min - slack  # the 2-clean-tick rule: one good read after a flaky one is not recovery
         left = [a for a in st["openAlerts"] if a["fingerprint"] != args.fingerprint or early]
         out = (f"NOT YET: {args.fingerprint} was seen {quiet:.0f} min ago; resolve it after 2 clean ticks "
                f"(in about {max(1, math.ceil(2 * tick_min - slack - quiet))} min); send nothing" if early
-               else "RESOLVED: send UPDATE recovered" if len(left) < len(st["openAlerts"])
+               else ("RESOLVED (accepted): no UPDATE needed" if accepted else "RESOLVED: send UPDATE recovered")
+               if len(left) < len(st["openAlerts"])
                else f"{args.fingerprint} is not open")
         if len(left) < len(st["openAlerts"]):
             st["resolved"][args.fingerprint] = t
@@ -714,6 +719,8 @@ def argument_parser():
             x.add_argument("--kind", choices=("alert", "gap"), default="alert", help="gap: your own read failed")
             x.add_argument("--text", required=True, help="one line; the location of a secret, never its value")
         if name == "resolve":
+            x.add_argument("--accepted", action="store_true",
+                           help="close an accepted or out-of-scope alert immediately without waiting 2 clean ticks (requires --text)")
             x.add_argument("--text", help="why it is resolved (one line), kept with the resolution")
         if name == "note":
             x.add_argument("--text", required=True, help="one line added to the state; never a secret")
