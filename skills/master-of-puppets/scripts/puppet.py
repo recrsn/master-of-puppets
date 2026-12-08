@@ -19,6 +19,7 @@ Usage: python3 -I puppet.py <command> ...
   tell --text TEXT
        message your coordinator through the shared inbox when no app route works
   memory list [--project-root P] [--json]      machine rules and notes, then the project's
+  helper list | role list                      registered resource helpers, master and governor routes
   inbox | ledger | events | who     the shared records, read-only (coordinator.py has the
        same commands and flags); for example events --id ID shows a lease's grant and release
   sizes --worktree P [--class CLASS]

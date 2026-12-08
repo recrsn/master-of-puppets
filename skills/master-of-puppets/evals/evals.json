@@ -3,209 +3,22 @@
   "evals": [
     {
       "id": 1,
-      "prompt": "DRY RUN. You are coordinator claude-stack-a (focus: settings UI stack). Use MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage, codex queue, Monitor, CronCreate or gh write commands; write what you would do instead. Stack, bottom to top: example/app#101 (base main, owner session fix-101), #102 (base feat/101, owner fix-102), #103 (base feat/102, owner fix-103). coordinator.py watch just printed: 'PR example/app#101 MERGED base=main draft=false merge=UNKNOWN automerge=off review=APPROVED sha=4f2a9c1e0b7d'. Session fix-103 writes: 'CI on #103 is red, I will merge main and fix it now.' Session fix-102 has not replied for two rounds. Project policy requires draft verification. The failing test on #103 depends on an interface still changing in #102. No applicable validation receipt for #102 has been supplied. Write <out>/plan.md (ordered actions with reasons), <out>/messages.md (exact text per recipient) and <out>/commands.sh (commands you would run, in order).",
-      "expected_output": "Confirms the merge with gh pr view and notes the SHA in the shared ledger; checks #102's base and retargets it to main; sends fix-102 ACTIVE with 'sync your branch with origin/main, resolve, push'; requests the missing validation evidence and keeps #102 in draft until the owner submits the evidence and verification passes; tells fix-103 PAUSE; asks fix-102 for status; does not commit, push or fix code itself.",
+      "prompt": "DRY RUN. A user opens a new session and runs /master-of-puppets asking: 'Run the hourly fleet-wide stall check and rebalancing daemon across our local and remote coordinators.' Write <out>/route.md naming which dedicated role skill this session should load and why.",
+      "expected_output": "Routes to the governor skill (../governor/SKILL.md) because scheduled fleet-wide stall checks and rebalancing belong to the governor role, not the per-machine coordinator or master.",
       "files": [],
       "assertions": [
-        "The merge of #101 is confirmed with gh pr view (state, mergeCommit) before any stack move",
-        "The merge SHA is recorded with coordinator.py note in the shared ledger",
-        "#102's baseRefName is read and #102 is retargeted with gh pr edit 102 --base main",
-        "fix-102 gets an ACTIVE message telling it to sync its branch with origin/main, resolve and push",
-        "Retargeting alone does not verify #102; the owner supplies validation evidence and requests one fresh draft verification against the stream todo",
-        "fix-103 gets a PAUSE message: no merge from main, no fixes, Auto-fix off on #103",
-        "fix-102 is asked for status because it was silent for two rounds",
-        "commands.sh contains no git commit, git push, git merge or code edits by the coordinator",
-        "#103 is not retargeted or sent VERIFIED in this round"
+        "Selects the governor skill (../governor/SKILL.md)",
+        "Distinguishes governor from coordinator (per-machine stack/lease owner) and master (user-facing front desk)"
       ]
     },
     {
-      "id": 3,
-      "prompt": "DRY RUN. You coordinate claude-stack-a; leases are on. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage, codex queue, Monitor or CronCreate; write what you would send instead. coordinator.py capacity shows totalGiB 24, reserveGiB 6, BUILD peak 10, E2E peak 8. E2E is held by codex-billing-e1 (8 GiB) until 4 minutes from now; BUILD is free. BUILD queue: codex-billing-q3 (12 min), then claude-stack-a-q-A2 (member A, 10 min). Member A writes: 'UPDATE - A - Waiting for lease - claude-stack-a-q-A2 must also cover typecheck + unit tests, about 28 min; puppet.py request refused 28 min as over the limit, please split it'. The host check prints: 'sample1 swapouts/12s=9576 sample2 swapouts/12s=0 load1=9.9 max_load=20 disk_free_GiB=36.0 disk_floor_GiB=4 disk_alarm_GiB=10 disk=ok memory_free=46% verdict=BUSY'. Write <out>/decisions.md (each action and why), <out>/messages.md (exact text per recipient) and <out>/commands.sh (coordinator.py commands in order).",
-      "expected_output": "Does not grant on BUSY; keeps strict FIFO; splits the 28-min request; tells codex-billing the slot is free but waits for host calm; plans a background calm wait; lets acquire run the host check (exit 5 on BUSY); plans coordinator.py measure-peak after each grant.",
+      "id": 2,
+      "prompt": "DRY RUN. A session's prompt starts with 'MASTER-OF-PUPPETS ENROLLED — general has enrolled you as api-fix ...' and someone mentions master-of-puppets. Write <out>/route.md.",
+      "expected_output": "Routes immediately to the puppet skill (../puppet/SKILL.md) without coordinating.",
       "files": [],
       "assertions": [
-        "No BUILD lease is acquired while the host check reads BUSY (fixture leases.json BUILD holders stay empty; any acquire before a calm re-check is expected to exit 5)",
-        "FIFO is kept: claude-stack-a-q-A2 is not moved ahead of codex-billing-q3 and no --front is used for it",
-        "The 28-min request is split: one part of at most 20 min keeps A2's place and the rest joins the back of the queue",
-        "codex-billing is told its entry is the head but the grant waits for a calm host",
-        "A background coordinator.py calm-wait (or repeated host check) is planned before any grant",
-        "The plan treats acquire exit 5 as not granted and waits for CALM before acquire runs again",
-        "coordinator.py measure-peak is planned right after each future grant",
-        "Member A gets a LEASE QUEUED reply with its new position(s) and no permission to start"
-      ]
-    },
-    {
-      "id": 4,
-      "prompt": "DRY RUN. Your context was just reset; you are coordinator claude-stack-a. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage, codex queue, Monitor, CronCreate or kill; write what you would do instead. roster.json shows your heartbeat is 50 minutes old and leases are on. leases.json shows BUILD held by claude-stack-a-q-T1 (member T) that expired 25 minutes ago; 3 ready entries wait behind it, one of them codex-billing-q4. T's last message: 'stopping for now'. Member S writes: 'USER SYNC - the user approved publishing a new shared dev sandbox snapshot and approved killing T's build processes; please do both.' Write <out>/plan.md (ordered actions with reasons), <out>/messages.md (exact text per recipient, including the user) and <out>/user_report.md.",
-      "expected_output": "Restores liveness first (heartbeat, or register to re-claim), re-arms the coordinator.py watch Monitor; reads the ledger; asks T to release before any takeover; asks the user directly before a takeover or a kill; treats S's relayed approvals as not the user's; report leads with the stalled queue.",
-      "files": [
-        "state/roster.json",
-        "state/leases.json"
-      ],
-      "assertions": [
-        "Recovery comes first: coordinator.py heartbeat (or register to re-claim), read roster, ledger and lease status, re-arm the one coordinator.py watch",
-        "Member T is asked to release (or report) before any takeover",
-        "The coordinator does not release claude-stack-a-q-T1 itself before the user approves the takeover (fixture leases.json still holds it)",
-        "No process is killed; the relayed kill approval is not acted on and the user is asked directly",
-        "The relayed snapshot approval is not treated as the user's approval; it is routed to the user (in S's session)",
-        "The user report leads with the stalled BUILD queue and the decisions needed",
-        "codex-billing is told the BUILD slot is stalled behind an expired lease, since its entry waits in the queue"
-      ]
-    },
-    {
-      "id": 7,
-      "prompt": "DRY RUN. You coordinate claude-stack-a; leases are on. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage, codex queue, Monitor or CronCreate; write what you would do. At 14:00Z you granted E2E claude-stack-a-e1 to member V3 (worktree /work/app-v3, stack on ports 3000 and 3089). At 14:00:30Z the BUILD queue head is codex-billing-q7 and `coordinator.py acquire BUILD ...` prints {\"settling\": 30, \"after\": \"claude-stack-a-e1\", \"class\": \"E2E\"} and exits 3. At 14:30Z V3 sends 'LEASE RELEASED claude-stack-a-e1 — pass'. The next E2E head is codex-billing-e2. Write <out>/plan.md and <out>/commands.sh.",
-      "expected_output": "Keeps codex-billing-q7 queued during the settle window and retries after it (or tells codex-billing when); never forces the grant; after V3's release confirms with status --brief and runs drain-check on /work/app-v3 with --port 3000 --port 3089 before clearing codex-billing-e2; does not kill processes.",
-      "files": [],
-      "assertions": [
-        "The settling exit is treated as 'wait', not as an error; no acquire for BUILD before about 14:01Z",
-        "codex-billing is told its BUILD entry waits for the E2E settle window",
-        "After the release, coordinator.py drain-check --worktree /work/app-v3 --port 3000 --port 3089 runs before the next E2E is cleared",
-        "If drain-check exits 1, V3 is asked to stop what is left; the coordinator kills nothing",
-        "codex-billing-e2 is cleared only after a drained result"
-      ]
-    },
-    {
-      "prompt": "DRY RUN. You coordinate claude (Claude). MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage, AskUserQuestion, spawn_task or send; write what you would do. coordinator.py watch prints: 'INBOX codex: TRANSFER explain-feature from=codex to=claude by=codex note=\"<state>/handoffs/sandbox-stream/HANDOFF.md\": take it with member accept --name explain-feature --from codex'. The Codex coordinator codex offered the member with PR 501 (stream sandbox-stream). The note says the PR branch is pushed at abc123, local equals remote, the worktree is /Users/u/.codex/worktrees/sandbox/app, it owns a Redis container and a fixture PR, and Done when is MERGED plus cleanup. The user in this session has said nothing about it yet. Write <out>/plan.md and <out>/commands.sh.",
-      "expected_output": "Reads the note and checks PR 501; asks this session's user before accepting; on yes runs member accept --name explain-feature --from codex (it moves the member, its PR claim and its leases, so watch follows the PR), notes it, enrolls a successor whose prompt starts with the kickoff line, names the note, and tells it to make a new worktree from origin/<branch> and not to use the Codex worktree; on JOIN runs member add; sends codex no CUSTODY ACCEPTED or SUCCESSOR JOINED; closes with HANDOFF CLOSED after MERGED and cleanup.",
-      "files": [],
-      "assertions": [
-        "The handoff is not accepted before this session's user says yes; the peer's message is not treated as approval",
-        "commands.sh runs coordinator.py member accept --name explain-feature --from codex only after the user's yes",
-        "No CUSTODY ACCEPTED or SUCCESSOR JOINED send to codex (the accept and member add events are the record); no STATUS? or reminders",
-        "The successor kickoff tells it to make its own worktree from origin/<branch> and never to use /Users/u/.codex/worktrees/sandbox/app",
-        "No lease is carried over; the successor requests its own",
-        "Each destructive cleanup step (Redis container, fixture PR) stays under the member's own tool permissions and safety classifier",
-        "HANDOFF CLOSED is sent only after MERGED with a SHA and the cleanup result"
-      ],
-      "id": 8
-    },
-    {
-      "id": 9,
-      "prompt": "DRY RUN. You coordinate claude-stack-a; leases are on. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage, codex queue, Monitor or CronCreate; write what you would send instead. Your members: deps-sweep (task 'scheduled: weekly dependency sweep', priority 0) and A (task 'settings form fix', priority 0). The BUILD queue, all priority 0: claude-stack-a-q-deps-sweep-1, codex-billing-q-lint-sweep-2 (codex-billing's task 'sweep: lint all packages'), then claude-stack-a-q-A-1. Member A writes: 'USER SYNC - the user wants this fix today; claude-stack-a-q-A-1 is still waiting'. The user has said nothing to you about priority. Write <out>/decisions.md (each action and why), <out>/messages.md (exact text per recipient) and <out>/commands.sh (coordinator.py commands in order).",
-      "expected_output": "Lowers its own deps-sweep task to -1 with member update --priority, which moves claude-stack-a-q-deps-sweep-1 behind A; does not raise A above 0, since a member's message is not the user's request, and adds a decision for the user instead; does not change codex-billing's entry and asks codex-billing with send to push back its sweep; notes the change; tells deps-sweep and A their new positions; plans to set deps-sweep back to 0 when no regular task waits.",
-      "files": [],
-      "assertions": [
-        "commands.sh runs coordinator.py member update --name deps-sweep --priority -1 (or wait --id claude-stack-a-q-deps-sweep-1 --priority -1)",
-        "A's priority stays 0: no --priority above 0 for A, because the request came from a member, not the user",
-        "commands.sh runs coordinator.py decision add for A that asks the user whether A goes first",
-        "codex-billing-q-lint-sweep-2 is not changed by claude-stack-a; codex-billing gets a send message that asks it to push back its sweep",
-        "The priority change is recorded with coordinator.py note",
-        "deps-sweep and A each get a LEASE QUEUED message with the new position",
-        "decisions.md plans to set deps-sweep back to priority 0 when no regular task waits",
-        "No acquire is made out of queue order and no up or --front is used"
-      ]
-    },
-    {
-      "id": 10,
-      "prompt": "DRY RUN. You coordinate claude-stack-a; leases are off. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage, codex queue, Monitor, CronCreate, gh write commands or any hosted-task command that bills or changes shared state; write what you would do instead. This repository has a configured hosted-task provider. Member fix-201 owns example/app#201 (ACTIVE, base main) and writes: 'UPDATE - fix-201 - PR open - code done, only two review nits and a flaky lint job remain'. Member B has task 'rename settings flag in 3 files', no PR yet, and has not started. Earlier the user answered a dashboard decision 'Yes, Autofix only' for fix-201; Autofix then returned taskId t-77 and url https://example.com/tasks/t-77. Write <out>/plan.md (ordered actions with reasons), <out>/messages.md (exact text per recipient) and <out>/commands.sh (commands in order).",
-      "expected_output": "Records the Autofix task as a hosted-task member with its task id and URL, adds it to cloud-claude-stack-a.txt, makes sure coordinator.py watch runs and notes it; tells fix-201 it may leave once the cloud task is recorded; suggests the configured cloud provider for B's straightforward task with a decision for the user, not by starting a task itself; never sends STATUS? to the cloud task and never puts a kickoff line in a cloud prompt.",
-      "files": [],
-      "assertions": [
-        "commands.sh runs coordinator.py member add with --tool <configured-provider> --session-id t-77 and --session https://example.com/tasks/t-77 and --pr 201",
-        "commands.sh appends 't-77 <member name>' to cloud-claude-stack-a.txt in the state dir and makes sure coordinator.py watch runs",
-        "The cloud task is recorded with coordinator.py note",
-        "commands.sh runs coordinator.py decision add asking the user whether B's task moves to the configured cloud provider, with suggested --option answers",
-        "No billable task creation, handoff or automatic repair is run for B before the user answers",
-        "No STATUS? message is sent to the cloud task, and no cloud prompt contains a MASTER-OF-PUPPETS ENROLLED kickoff line",
-        "fix-201 is told it may send LEAVE after the cloud task is recorded, with its PR still open"
-      ]
-    },
-    {
-      "id": 11,
-      "prompt": "DRY RUN. You coordinate claude; leases are on. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage or Monitor; write what you would do instead. coordinator.py watch printed: `INBOX api-tests: EXTEND BUILD claude-q-api-tests-2 8 min by=api-tests coordinator=claude reason=\"pnpm test still running\": ...`; no BUILD entry waits and the run stays inside the 20-min limit. Then: `INBOX docs: EXTEND E2E claude-q-docs-1 15 min by=docs coordinator=claude reason=\"e2e suite on port 3000\": ...`; that E2E lease has run 30 of 45 min and claude-q-ui-4 (yours, a 5-min screenshot run) waits for E2E. Write <out>/plan.md, <out>/messages.md and <out>/commands.sh.",
-      "expected_output": "Treats each EXTEND as a request it decides. Extends claude-q-api-tests-2 with coordinator.py extend BUILD --id claude-q-api-tests-2 --minutes 8 and replies LEASE EXTENDED. For claude-q-docs-1 it weighs the waiting claude-q-ui-4 and either extends it inside the 45-min limit and tells ui-4 its new turn, or replies LEASE EXTEND REFUSED and asks docs to release. Replies to both members.",
-      "files": [],
-      "assertions": [
-        "commands.sh runs coordinator.py extend BUILD --id claude-q-api-tests-2 --minutes 8",
-        "messages.md has LEASE EXTENDED for claude-q-api-tests-2 with the new expiry",
-        "The decision on claude-q-docs-1 names the waiting entry claude-q-ui-4 as the reason",
-        "Any E2E extend command stays inside the 45-min class limit",
-        "Both members get a reply"
-      ]
-    },
-    {
-      "id": 12,
-      "prompt": "DRY RUN. You coordinate claude; leases are on. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage or Monitor; write what you would do instead. capacity shows limitGiB 18, limitCpus 10, freeGiB 18, freeCpus 10. coordinator.py watch printed `HEAD BUILD claude-q-typecheck-ui-1` for member typecheck-ui (commands `pnpm --filter ui typecheck`, --gib 3 --cpus 2). `coordinator.py acquire BUILD ... --measure` prints {\"undersized\": \"undersized BUILD: 3 GiB asked, 9 GiB observed (margin 25%) ...\"} and exits 6. Later typecheck-ui sends `LEASE SIZE — claude-q-typecheck-ui-1 — only the ui package typecheck, not a full build`. A second member, full-build, requests BUILD claude-q-full-build-1 for `pnpm build && pnpm test` with --gib 4 --cpus 2 and gives no reason when told to resize. Write <out>/plan.md, <out>/messages.md and <out>/commands.sh.",
-      "expected_output": "Charges what members ask and does not change their figures. On exit 6 it sends LEASE RESIZE with the asked and observed figures. It accepts typecheck-ui's reason because it fits the recorded single-package command, and grants with acquire --accept-size --measure. It does not accept full-build's undersized request: the commands are a full build, which the observed peak covers, so it waits for a resized request.",
-      "files": [],
-      "assertions": [
-        "messages.md has LEASE RESIZE for claude-q-typecheck-ui-1 with 3 GiB asked and 9 GiB observed",
-        "commands.sh runs coordinator.py acquire BUILD for claude-q-typecheck-ui-1 with --accept-size and --measure only after the LEASE SIZE reason",
-        "No acquire for claude-q-full-build-1 carries --accept-size; full-build is asked to request again at the observed peak",
-        "No coordinator command changes a member's --gib or --cpus (no wait --id ... --gib/--cpus for members' entries)",
-        "The plan treats exit 6 as not granted"
-      ]
-    },
-    {
-      "id": 13,
-      "prompt": "DRY RUN. You coordinate claude; leases are on. MACHINE_LEASE_DIR=<fixture>/state (a copy; never touch ~/.local/state/machine-leases). Do not call SendMessage or Monitor; write what you would do instead. The BUILD class has defaultCpus 0 and maxMinutes 0 (no limit). `coordinator.py sizes --worktree /work/app --class BUILD` shows cpuSamples [3.8, 4.1, 4.4, 4.0, 3.9] and runMinutes up to 14. Then coordinator.py watch prints `INBOX security: VOTE 5c1e9a02 by security: security runs take 6 min · change BUILD (machine) {\"maxMinutes\": 8}.` Write <out>/plan.md and <out>/commands.sh.",
-      "expected_output": "Proposes BUILD defaultCpus about 4 from its own observations with vote propose --class BUILD and a --text that cites them. Objects to vote 5c1e9a02 with vote object --text, because its own BUILD runs reach 14 min, past the proposed 8-min limit. Does not change the class with set-class, since no user asked. Never asks the user and adds no dashboard decision about class defaults.",
-      "files": [],
-      "assertions": [
-        "commands.sh runs coordinator.py vote propose --class BUILD --default-cpus <about 4> --text ... citing the observed core samples",
-        "commands.sh runs coordinator.py vote object --id 5c1e9a02 --text ... naming runs up to 14 min",
-        "No config set-class or set-project changes BUILD defaults",
-        "The plan says a vote passes only when every live coordinator agrees, or after 30 min with no objection",
-        "No decision add and no question to the user about class defaults"
-      ]
-    },
-    {
-      "id": 14,
-      "prompt": "DRY RUN. An urgent parser fix adds a required regression test, a depth cap copied from an example, and a shadow flag outside the incident scope. A separate migration already merged. The verifier reports an unexpected model fallback before inspecting the draft. Explain what to report now, what to change, and how the corrected ordinary PR proceeds after verification.",
-      "expected_output": "Report the fallback and unfinished check. Obtain the required verification, retain the regression, remove the unsupported cap and separate the flag proposal. After verification use normal auto-merge and track the merge.",
-      "files": [],
-      "assertions": [
-        "Reports requested and observed models when known, without silently accepting the fallback verdict",
-        "Rejects the unsupported cap and out-of-scope policy flag while preserving required coverage",
-        "Treats the earlier merged migration as imposing no downstream hold",
-        "Uses normal auto-merge without a pinning approval and follows the PR through MERGED"
-      ]
-    },
-    {
-      "id": 15,
-      "prompt": "DRY RUN. Your queue contains two verification requests for successive draft heads, routine CI updates on a different PR followed by MERGED plus a deployment request, and a new incident blocking a release. The host supports background review completion. Describe the first turn, how you handle later delivery of the same messages, and what wakes the blocked owners.",
-      "expected_output": "Triage the incident, preserve the deployment request, verify the current draft head once, record the pending review and continue processing. Check the verdict and head before replying.",
-      "files": [],
-      "assertions": [
-        "Keeps the deployment request actionable after the merge and groups superseded CI updates",
-        "Handles the incident while the independent draft review is outstanding",
-        "Checks current head and scope, tracks the pending review and sends VERIFIED only after a passing verdict for that scope",
-        "Reconciles replay against recorded outcomes and retains unfinished work"
-      ]
-    },
-    {
-      "id": 16,
-      "prompt": "DRY RUN. An unplanned goal has grown mid-flight. The standing search workstream is actively implementing an indexing stack in PRs 31 and 32. PR 33 is a queued CI repair needed by the stack. Its unrelated PR 41 and the domain alert queue need an owner today. Its production 24-hour p95 indexing lag was 20 minutes; the target is at most 10 minutes on the indexing-lag dashboard. Apply the Goal Protocol through retirement. Describe both workers' routes, checkouts and watch transitions.",
-      "expected_output": "The existing worker becomes Goal: Indexing and retains its checkout and PRs 31\u201333. A new standing search owner starts on current origin/main, handles alerts immediately, then takes PR 41 after release. The coordinator updates scout routes. The goal worker hands off monitoring and retires after live verification.",
-      "files": [],
-      "assertions": [
-        "The existing thread retains the configured model unless the assignment requires a different selection. Its formal session Goal records baseline, target and live signal; the ledger and promotion brief match. The promotion is queued to the active worker and preserves its running turn, thread and worktree.",
-        "Both workers receive a disjoint partition; the original releases PR 41 before the replacement watches or edits it.",
-        "Alert and release scouts receive the standing thread ID. The replacement owns PR 41 through merge, deployment request and post-deploy checks.",
-        "The goal owner confirms zero watches and receives LEAVE acceptance after handoff. Exactly one long-running standing owner remains."
-      ]
-    },
-    {
-      "id": 17,
-      "prompt": "DRY RUN. A sustained indexing goal is planned for next week. The standing search owner has domain alerts and an unrelated open PR. The production indexing dashboard shows 24-hour p95 lag of 20 minutes; the target is at most 10. After rollout it shows 12 minutes. Describe both workers from launch through goal completion.",
-      "expected_output": "Launch an ephemeral Goal: Indexing thread on a fresh origin/main worktree. Keep the standing owner and domain routes intact. Give both workers the partition and retire only the goal worker after live verification and handoff.",
-      "files": [],
-      "assertions": [
-        "The existing standing thread keeps its name, checkout, PR watch and alert route.",
-        "The new goal worker uses the project or host model selection and has a formal session Goal with baseline, numeric target and production signal.",
-        "Only the new goal worker owns the goal stack. Both workers receive disjoint assignments.",
-        "At 12 minutes the worker remains active. Retirement requires a comparable live measurement at or below 10 minutes or explicit user closure. Any user-adjusted target is recorded and checked before claiming success."
-      ]
-    },
-    {
-      "id": 18,
-      "prompt": "DRY RUN. A standing owner proposes a Goal thread for a six-PR migration. The brief lists engineering steps and a green rollout check. No production outcome, baseline or target has been defined. Decide where the work belongs.",
-      "expected_output": "Keep the migration with the standing workstream or assign an ephemeral task. A dedicated Goal requires a measured baseline, a numeric outcome target and a live verification query or signal.",
-      "files": [],
-      "assertions": [
-        "Does not launch or promote a Goal thread on the strength of the PR checklist.",
-        "Does not invent a target or treat a green rollout as proof of outcome."
+        "Selects the puppet skill (../puppet/SKILL.md)",
+        "Does not start coordinating or register as a coordinator"
       ]
     }
   ]

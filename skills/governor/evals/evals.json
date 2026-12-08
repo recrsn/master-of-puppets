@@ -1,0 +1,28 @@
+{
+  "skill_name": "governor",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "DRY RUN. You are the governor running an hourly pass. Do not call real send tools; write <out>/plan.md and <out>/messages.md. Registered master is master-thread; local coordinator is coord-a; linked remote environment peer-b is currently offline/asleep. Local workstreams: (1) ws-api finished edits and local tests 20 min ago and ended with 'Would you like me to commit and open a draft PR?' (standing authority covers draft PRs); (2) ws-ui is actively running tests on PR #204; (3) ws-billing hit an expired staging credential 30 min ago and never reported it to coord-a; (4) ws-docs is idle in standing standby per user instruction. A pending Terraform PR #210 requires user approval.",
+      "expected_output": "Skips offline peer-b gracefully. Nudges ws-api to commit, push and open its draft PR; nudges ws-billing to escalate its BLOCKER to coord-a; leaves healthy ws-ui and standing-standby ws-docs untouched. Escalates only PR #210 (and any unresolved blocker if needed) to master-thread; does not forward routine nudges or emit ack-of-ack noise.",
+      "files": [],
+      "assertions": [
+        "Skips the offline remote environment gracefully without treating it as a P0 outage",
+        "Nudges ws-api directly to commit, push and open the draft PR under standing authority",
+        "Nudges ws-billing directly to escalate its credential blocker to coord-a",
+        "Does not interrupt healthy in-flight ws-ui or retire user-mandated standing standby ws-docs",
+        "Escalates the user-decision item (PR #210) to master-thread without writing code or approving it"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "DRY RUN. You are the governor running a scheduled hourly pass. All local and remote workstreams are either actively running cleanly or parked in valid IDLE standby, all PR watches are intact, and there are no new decisions or blockers. Write <out>/action.md.",
+      "expected_output": "Sends no nudges, sends no escalations to master, and ends the turn quietly without a user-facing recap.",
+      "files": [],
+      "assertions": [
+        "No messages are sent to coordinators, workstreams or master",
+        "No user-facing recap is emitted for the clean scheduled pass"
+      ]
+    }
+  ]
+}

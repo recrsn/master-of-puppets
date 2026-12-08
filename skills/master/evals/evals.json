@@ -1,0 +1,28 @@
+{
+  "skill_name": "master",
+  "evals": [
+    {
+      "id": 1,
+      "prompt": "DRY RUN. You are the master (Updates & Decisions) thread. Do not call real send tools; write <out>/reply.md and <out>/routes.md. The governor escalates two items: (1) PR example/app#410 (Ready, all CI green) adds a Postgres migration that requires explicit user approval; (2) PR example/app#412 (ordinary bug fix) merged cleanly and is rolling out. A coordinator also sends a routine note that PR #415 is still waiting on CI (unchanged since your last digest). Then the user replies: 'Approve #410 at head abc1234 for merge, and ask the db-helper for a read-only row count on the affected table before backfill.'",
+      "expected_output": "Presents a concise digest leading with Pending User Approvals (#410), notes the #412 merge milestone, and omits unchanged routine CI chatter (#415). After the user's reply, routes the verbatim quoted approval for #410 at abc1234 to the owning coordinator, sends a bounded read-only count request to db-helper (keeping any future --apply backfill gated in Pending User Approvals), and does not write code or merge PRs itself.",
+      "files": [],
+      "assertions": [
+        "The digest leads with Pending User Approvals (#410) before milestones (#412)",
+        "The unchanged routine CI wait on #415 is omitted from the digest and gets no ack-of-ack reply",
+        "The route to the owning coordinator quotes the user's approval verbatim and includes PR #410 and head abc1234",
+        "The db-helper request is strictly read-only and does not authorize --apply or any backfill write",
+        "The master does not edit code, run gh pr merge, or start an hourly maintenance loop"
+      ]
+    },
+    {
+      "id": 2,
+      "prompt": "DRY RUN. You are the master thread. A coordinator sends: 'Routine heartbeat clean; 4 workstreams active, no blockers, no decisions needed.' No human message arrived in this turn. Write <out>/action.md.",
+      "expected_output": "Absorbs the routine update quietly without posting a user-facing recap or sending an ack-of-ack message back to the coordinator.",
+      "files": [],
+      "assertions": [
+        "No user-facing message is emitted for the uneventful routine update",
+        "No ack-of-ack reply is sent back to the coordinator"
+      ]
+    }
+  ]
+}

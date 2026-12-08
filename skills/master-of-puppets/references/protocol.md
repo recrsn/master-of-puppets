@@ -8,7 +8,7 @@ cannot know: this stack, the project rules and the lease setup.
 
 The messages and replies below are between sessions. Send required protocol
 replies and record updates without echoing them into user-facing chat. Follow
-[Reporting to the user](../SKILL.md#reporting-to-the-user) for when to notify
+[Reporting to the user](../../coordinator/SKILL.md#reporting-to-the-user) for when to notify
 the human; receiving a protocol message does not itself require a report.
 
 ## Welcome (send to each member after its JOIN)

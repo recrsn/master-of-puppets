@@ -46,7 +46,7 @@ def verify(commit, skills_root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("commit", help="full SHA the sender requested")
-    parser.add_argument("skills_root", type=Path, help="active directory containing the three installed role skills")
+    parser.add_argument("skills_root", type=Path, help="active directory containing the installed role skills")
     args = parser.parse_args()
     try:
         verify(args.commit, args.skills_root)

@@ -668,6 +668,7 @@ def load_roster():
     roster.setdefault("members", {})
     roster.setdefault("streams", {})
     roster.setdefault("helpers", {})
+    roster.setdefault("roles", {})
     return roster
 
 
@@ -701,6 +702,12 @@ def find_session(roster, session_id):
         for m in members:
             if m.get("sessionId") == session_id:
                 return {"role": "member", "coordinator": coord, "name": m["name"], "live": live(roster["coordinators"].get(coord))}
+    for role, route in roster.get("roles", {}).items():
+        if route.get("thread_id") == session_id:
+            return {"role": role, "title": route.get("title", ""), "environment_id": route.get("environment_id")}
+    for resource, route in roster.get("helpers", {}).items():
+        if route.get("thread_id") == session_id:
+            return {"role": "helper", "resource": resource, "title": route.get("title", ""), "access": route.get("access", "unspecified")}
     return None
 
 
@@ -1809,7 +1816,7 @@ def notify(to, message):
 # ---------------------------------------------------------------- read commands (coordinator.py and puppet.py)
 
 
-READS = ("roster", "whoami", "memory", "helper", "inbox", "ledger", "events", "who", "sizes", "route", "host")
+READS = ("roster", "whoami", "memory", "helper", "role", "inbox", "ledger", "events", "who", "sizes", "route", "host")
 AGO = re.compile(r"^(\d+)([smhd])$")
 AGO_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 
@@ -1879,13 +1886,16 @@ def since_time(text):
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def add_read_commands(sub, memory=None, helpers=None):
-    """roster, whoami, memory list, inbox, ledger, events and who. Both CLIs offer them;
-    coordinator.py passes its memory subparsers so add and remove sit beside list."""
+def add_read_commands(sub, memory=None, helpers=None, roles=None):
+    """roster, whoami, memory list, helper list, role list, inbox, ledger, events and who. Both CLIs offer them;
+    coordinator.py passes its memory, helper and role subparsers so write subcommands sit beside list."""
     sub.add_parser("roster")
     if helpers is None:
         helpers = sub.add_parser("helper").add_subparsers(dest="hcmd", required=True)
     helpers.add_parser("list", help="show resource routes and authorized access")
+    if roles is None:
+        roles = sub.add_parser("role").add_subparsers(dest="rcmd", required=True)
+    roles.add_parser("list", help="show registered master and governor routes")
     wh = sub.add_parser("whoami")
     wh.add_argument("--session-id", help="default: this session's")
     if memory is None:
@@ -2065,6 +2075,16 @@ def helper_lines(helpers, notes=False):
         yield f"{resource} -> {label}({destination}) [{route['access']}]{detail}"
 
 
+def role_lines(roles, notes=False):
+    for role, route in sorted(roles.items()):
+        destination = route["thread_id"]
+        if route.get("environment_id"):
+            destination = f"{route['environment_id']}/{destination}"
+        label = f"{route['title']} " if route.get("title") else ""
+        detail = f" — {route['notes']}" if notes and route.get("notes") else ""
+        yield f"{role} -> {label}({destination}){detail}"
+
+
 def read_cmd(args):
     """Read-only, so no lock."""
     if args.cmd in ("inbox", "ledger", "events"):
@@ -2080,6 +2100,9 @@ def read_cmd(args):
     roster = load_roster()
     if args.cmd == "helper":
         print("\n".join(helper_lines(roster["helpers"], notes=True)) or "no helpers registered")
+        return 0
+    if args.cmd == "role":
+        print("\n".join(role_lines(roster["roles"], notes=True)) or "no roles registered")
         return 0
     if args.cmd == "whoami":
         me = find_session(roster, args.session_id or session_identity()[0])

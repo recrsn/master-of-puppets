@@ -77,6 +77,45 @@ class Round(unittest.TestCase):
         run("helper", "remove", "--resource", "ISSUE-SEARCH")
         self.assertIn("no helpers", run("helper", "list", cli=puppet))
 
+    def test_role_routes_and_whoami(self):
+        def run(*args, cli=self.c):
+            output = io.StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(cli.main(list(args)), 0)
+            return output.getvalue()
+
+        roster = self.m.load_roster()
+        roster.pop("roles")
+        self.m.save_roster(roster)
+        self.assertIn("no roles", run("role", "list"))
+        run("role", "set", "--role", "master", "--session", "master-thread",
+            "--title", "Updates & Decisions", "--notes", "user front desk")
+        run("role", "set", "--role", "governor", "--session", "gov-thread",
+            "--environment-id", "peer", "--title", "Ops & Governance", "--notes", "hourly fleet audit")
+        run("helper", "set", "--resource", "browser", "--session", "browser-thread",
+            "--title", "Browser Helper", "--access", "read-only")
+        roles = self.m.load_roster()["roles"]
+        self.assertEqual(roles["master"], dict(role="master", thread_id="master-thread",
+                                               title="Updates & Decisions", environment_id=None, notes="user front desk"))
+        self.assertEqual(roles["governor"], dict(role="governor", thread_id="gov-thread",
+                                                 title="Ops & Governance", environment_id="peer", notes="hourly fleet audit"))
+        sys.modules.pop("puppet", None)
+        puppet = importlib.import_module("puppet")
+        self.assertIn("user front desk", run("role", "list", cli=puppet))
+        self.assertEqual(json.loads(run("whoami", "--session-id", "master-thread", cli=puppet))["role"], "master")
+        self.assertEqual(json.loads(run("whoami", "--session-id", "gov-thread", cli=puppet))["role"], "governor")
+        helper_id = json.loads(run("whoami", "--session-id", "browser-thread", cli=puppet))
+        self.assertEqual(helper_id["role"], "helper")
+        self.assertEqual(helper_id["resource"], "browser")
+        line = "governor -> Ops & Governance (peer/gov-thread)"
+        self.assertIn(line, run("status", "--brief"))
+        self.assertEqual(json.loads(run("status"))["roles"], roles)
+        with patch.object(self.c, "round_sessions", return_value=0), patch.object(self.c, "round_prs", return_value=0):
+            self.assertIn(line, run("round"))
+        run("role", "remove", "--role", "master")
+        run("role", "remove", "--role", "governor")
+        self.assertIn("no roles", run("role", "list", cli=puppet))
+
 
     def test_optional_idle_refresh_updates_only_parked_worktrees(self):
         source = Path(self.tmp.name, "origin")

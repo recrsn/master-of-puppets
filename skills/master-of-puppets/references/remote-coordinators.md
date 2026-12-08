@@ -76,7 +76,7 @@ Set `checkout_root` to the project checkout's repository root. The `path`
 in `source.json` records the installed scripts directory. If the host keeps
 releases pinned by SHA, prepare a separate worktree at the requested commit
 and use its root as `checkout_root`. Leave earlier releases at their recorded
-commits. After tests pass, update the three active role skills from the tested
+commits. After tests pass, update the active role skills from the tested
 checkout. `coordinator.py install` updates the live helpers separately. The
 example below handles directory copies and links into the tested checkout.
 If an active role links into a checkout that must advance, leave that
@@ -95,7 +95,7 @@ worktree before the full suite. Include any other required checks there.
 ```sh
 scripts=skills/master-of-puppets/scripts
 refresh_roles() {
-  for role in master-of-puppets puppet scout; do
+  for role in master-of-puppets coordinator master governor helper puppet scout; do
     dest="$skills_root/$role"
     if [ "skills/$role" -ef "$dest" ]; then continue; fi
     mkdir -p "$dest" && cp -R "skills/$role/." "$dest/" || return 1
@@ -127,7 +127,7 @@ if [ "$work_rc" -ne 0 ]; then exit "$work_rc"; fi
 exit "$release_rc"
 ```
 
-The verifier checks the commit in `source.json`, every tracked file in the three
+The verifier checks the commit in `source.json`, every tracked file in the
 installed skills, the three live helpers and the server's health response.
 If it prints usage or fails, keep that result through diagnostics and lease
 release. Reply once with the observed revision and verifier result. For each

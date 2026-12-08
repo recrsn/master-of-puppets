@@ -26,7 +26,7 @@ India Standard Time (IST, UTC+05:30), give IST first and label it.
 Check the event against current state, take the required action, and send any
 required protocol report to the coordinator. End the turn quietly if the user
 has nothing new to act on or learn under
-[Reporting to the user](../master-of-puppets/SKILL.md#reporting-to-the-user).
+[Reporting to the user](../coordinator/SKILL.md#reporting-to-the-user).
 This applies to progress commentary and the final reply. Skip local check
 tallies and recaps for an older head, an already-resolved thread, or another
 passing check while a PR still waits for review. Answer a direct human
@@ -49,18 +49,20 @@ per-command route for calls that need it. Explicit
 `--help` and `-h` use the local parser. In a shell, define it as a function, not a variable (zsh does not split a
 variable into words): `puppet() { python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py" "$@"; }`.
 If the file does not exist, no coordinator
-runs on this machine: tell the user, and suggest `/master-of-puppets` in the
-session that should coordinate.
+runs on this machine: tell the user, and suggest `/coordinator` (or
+`/master-of-puppets`) in the session that should coordinate.
 
 ## 1. Find your coordinator
 
 When a task needs a capability you lack, run `puppet.py helper list`
-before asking a scout or the user. Send the specific request directly
+before asking a scout or the user (`../helper/SKILL.md`). Send the specific request directly
 to the mapped thread in the listed environment. Respect its access scope:
 a read-only helper can retrieve information, and interactive authentication
 requires user authorization. If the route is unavailable or its scope does
 not cover the action, tell the coordinator what is missing. Keep ownership
 of the task, its PRs and any leases; the helper returns to idle after the call.
+You can also check registered fleet-level `master` and `governor` routes with
+`puppet.py role list`.
 
 - Your prompt starts with `MASTER-OF-PUPPETS ENROLLED — <coord> ...`: that
   coordinator. When the line names you as member `<name>`, use that name.
@@ -503,7 +505,7 @@ follow-ups, dashboards and monitors. Clear remaining goal watches, confirm
 zero active PR watches, then send DONE and LEAVE to the coordinator. Wait
 for LEAVE ACCEPTED before settling or archiving. The replacement stays
 enrolled and goes IDLE between tasks. See the
-[coordinator procedure](../master-of-puppets/SKILL.md#goal-protocol).
+[coordinator procedure](../coordinator/SKILL.md#goal-protocol).
 
 ### Membership at completion
 
@@ -512,7 +514,7 @@ members, work is done when every PR of the task is MERGED or the user drops the 
 
 **Long-running member** (your JOIN said `long-running`): when your assignment
 finishes, park your dedicated worktree on the freshly fetched remote main
-commit as described in [Idle worktrees](../master-of-puppets/SKILL.md#idle-worktrees).
+commit as described in [Idle worktrees](../coordinator/SKILL.md#idle-worktrees).
 Preserve the finished task branch. Then send your coordinator
 `IDLE — <name> — <what wakes you>`, for example `IDLE — gw — a new question
 from the user`. A standby note in your own thread leaves your roster status active.

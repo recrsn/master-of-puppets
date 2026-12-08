@@ -1,20 +1,29 @@
 # master-of-puppets
 
-Agent skills for coordinating many local coding-agent sessions (Claude Code and
-Codex) on one machine.
+Agent skills for coordinating coding-agent sessions (Claude Code and Codex) on
+one machine or across linked machines — from a single coordinator with puppets
+to a hybrid fleet with a user-facing master, an ambient governor, per-machine
+coordinators, workstream/goal puppets, read-only scouts and on-demand helpers.
 
 ## Skills
 
 ### `master-of-puppets`
 
-A coordinator session takes PR stacks to merged (running multiple coordinators
-at once is supported as an advanced path). The coordinator:
+Entry point and shared core (`scripts/`, `references/`, `tests/`). Routes any
+session to its dedicated role skill below (defaulting to `coordinator` when
+asked to coordinate a machine).
+
+### `coordinator`
+
+A per-machine coordinator session takes PR stacks to merged (running multiple
+coordinators at once is supported as an advanced path). The coordinator:
 
 - watches inboxes, lease expiry and PR state with Monitors, and runs a status
   heartbeat round on a schedule that checks on members who forget to report;
 - merges dependent PRs bottom-up and retargets each when its base lands,
   while owners prepare independent changes in parallel;
-- records members, tasks and decisions in a shared roster and ledger;
+- records members, tasks, decisions, and `master` / `governor` / `helper`
+  routes in a shared roster and ledger;
 - optionally grants machine-wide leases for shared actions (builds, local
   stacks, a single browser window, a test database). Members size each run
   (minutes, memory, cores); the coordinator grants against memory and core
@@ -27,15 +36,41 @@ at once is supported as an advanced path). The coordinator:
   you first, one board of all tasks grouped by stream and state, and lease
   lanes, updated over SSE.
 
+### `master`
+
+Optional user-facing front desk ("Chief of Staff" / Updates & Decisions) for a
+hybrid or multi-machine fleet. It maintains the live Pending User Approvals
+ledger, delivers concise executive digests, routes verbatim user decisions and
+ad-hoc requests to coordinators, workstreams and helpers across machines, and
+surfaces P0/P1 incidents. It never writes product code, owns PRs, holds leases
+or runs routine maintenance loops.
+
+### `governor`
+
+Optional ambient fleet-ops daemon. On a recurring schedule, it inspects
+coordinators and unsettled workstreams across reachable machines, nudges
+stalled or planned-but-unstarted threads, flags unreported blockers and rule
+drift, sends workload rebalancing directives to coordinators, and escalates
+only high-signal items to the registered `master` (or the user). It never
+writes product code or owns PRs.
+
+### `helper`
+
+An on-demand capability thread (for example an authenticated browser, database
+proxy, issue lookup or host-only tool) registered via `coordinator.py helper set`.
+It stays idle between bounded calls, enforces its declared access scope,
+returns verified evidence to the caller, and holds no PRs, leases or recurring
+ticks.
+
 ### `puppet`
 
-A working session joins a coordinator as a member. It reports by message
-(JOIN, UPDATE, TASK REQUEST, IDLE, LEAVE), follows ACTIVE and PAUSE directions,
-queues its own lease requests with `puppet.py request`, waits with
-`puppet.py await-grant`, asks for more time with `puppet.py extend`,
-releases its own leases, and takes its own PRs to
-merged. Only a coordinator grants and extends. The coordinator records membership and
-decisions.
+A working session (standing workstream `WS:`, dedicated `Goal:`, or ephemeral
+task) joins a coordinator as a member. It reports by message (JOIN, UPDATE,
+TASK REQUEST, IDLE, LEAVE), follows ACTIVE and PAUSE directions, queues its own
+lease requests with `puppet.py request`, waits with `puppet.py await-grant`,
+asks for more time with `puppet.py extend`, releases its own leases, and takes
+its own PRs to merged. Only a coordinator grants and extends. The coordinator
+records membership and decisions.
 
 ### `scout`
 
@@ -46,11 +81,12 @@ compliance). It records its ticks and open alerts in its own watch state via
 Scouts never implement, hold leases or open PRs.
 
 Four files in `master-of-puppets/scripts` do the work: `coordinator.py`
-(roster, members, leases, messaging, shared-record reads, watchers, config and
-install), `puppet.py` (the commands a member or scout runs: roster, host,
-route, tell, memory, the shared-record reads, lease request, wait, extension
-request, release, and scout state), `moplib.py`
-(the state code both share) and `server.py` (dashboard, with the page shell
+(roster, members, streams, leases, messaging, role and helper registries,
+shared-record reads, watchers, config and install), `puppet.py` (the commands
+members, scouts, masters, governors and helpers run: roster, whoami, host,
+route, tell, memory, `role list`, `helper list`, the shared-record reads, lease
+request, wait, extension request, release, and scout state), `moplib.py` (the
+state code both share) and `server.py` (dashboard, with the page shell
 `dashboard.html`). All use only the Python standard library.
 
 ## Requirements
@@ -67,36 +103,33 @@ With the [`skills` CLI](https://github.com/vercel-labs/skills), user-wide for
 Claude Code and Codex:
 
 ```bash
-npx skills add recrsn/master-of-puppets --skill master-of-puppets --skill puppet --skill scout -g -a claude-code -a codex
+npx skills add recrsn/master-of-puppets \
+  --skill master-of-puppets --skill coordinator --skill master \
+  --skill governor --skill helper --skill puppet --skill scout \
+  -g -a claude-code -a codex
 ```
 
-Install all three (or at least `master-of-puppets` alongside `puppet` or
-`scout`, since `puppet` and `scout` link into `../master-of-puppets/references/`):
-the coordinator uses `master-of-puppets`, working sessions use `puppet`, and
-read-only watchers use `scout`.
-Drop `-g` to install into the current project instead (`.claude/skills/` and
-`.agents/skills/`). Update or remove them later:
+Always install `master-of-puppets` alongside any dedicated role skill, since
+the role skills link into `../master-of-puppets/references/` and share its
+scripts. Drop `-g` to install into the current project instead
+(`.claude/skills/` and `.agents/skills/`). Update or remove them later:
 
 ```bash
 npx skills update -g
 ```
 
 ```bash
-npx skills remove --global --skill master-of-puppets --skill puppet --skill scout
+npx skills remove --global \
+  --skill master-of-puppets --skill coordinator --skill master \
+  --skill governor --skill helper --skill puppet --skill scout
 ```
 
 From a local clone, link the skills instead so edits apply at once:
 
 ```bash
-ln -s "$PWD/skills/master-of-puppets" ~/.claude/skills/master-of-puppets
-```
-
-```bash
-ln -s "$PWD/skills/puppet" ~/.claude/skills/puppet
-```
-
-```bash
-ln -s "$PWD/skills/scout" ~/.claude/skills/scout
+for role in master-of-puppets coordinator master governor helper puppet scout; do
+  ln -s "$PWD/skills/$role" "$HOME/.claude/skills/$role"
+done
 ```
 
 Shared state lives in `$MACHINE_LEASE_DIR` (default
@@ -110,8 +143,11 @@ skill copy changes, the helpers warn that an update is due; on your word,
 
 ## Use
 
-- In the session that should coordinate: `/master-of-puppets`, then describe
-  the work or stack it owns.
+- In the session that coordinates a machine: `/coordinator` (or
+  `/master-of-puppets`), then describe the work or stack it owns.
+- In an optional user-facing front desk: `/master`.
+- In an optional ambient fleet-ops daemon: `/governor`.
+- In an on-demand capability thread (browser, DB proxy, issue lookup): `/helper`.
 - In each working session: `/puppet`. The session joins the coordinator. Tasks
   the coordinator starts open with a kickoff line that makes the new session
   run `/puppet` by itself.
@@ -119,17 +155,16 @@ skill copy changes, the helpers warn that an update is due; on your word,
   `MASTER-OF-PUPPETS SCOUT ENROLLED` kickoff line).
 - Dashboard: `http://localhost:4720/`.
 
-In Codex, invoke the skills as `$master-of-puppets`, `$puppet` and `$scout` (or
-by name).
+In Codex, invoke the skills as `$coordinator`, `$master`, `$governor`,
+`$helper`, `$puppet`, `$scout` and `$master-of-puppets` (or by name).
 Each session first finds its host (T3 Code, Claude Desktop, the Claude Code
 CLI, Codex Desktop or the Codex CLI) and reads only that host's guide in
 [references/hosts/](skills/master-of-puppets/references/hosts/README.md): its
 send tool, session ids, scheduler, watchers and PR binding.
 
-See `skills/master-of-puppets/SKILL.md` for the coordinator workflow,
-`skills/puppet/SKILL.md` for the member side, `skills/scout/SKILL.md` for the
-scout side, and `skills/master-of-puppets/references/` for the protocol, rules,
-leases, setup, dashboard and multi-coordinator details.
+See each role's `SKILL.md` (`skills/<role>/SKILL.md`) and
+`skills/master-of-puppets/references/` for the protocol, rules, leases, setup,
+dashboard, multi-coordinator and remote-coordinator details.
 
 ## Evals
 
