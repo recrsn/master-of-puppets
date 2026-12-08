@@ -296,7 +296,9 @@ message and prints your host's app route to send it by; send it there.
   With leases off, tell the member to run authorized local checks directly using the
   repository's CPU-budget commands where available. Include BUILD or E2E lease
   instructions only when that host has leases on.
-- **Verification requests**, including browser checks, go to a fresh verification
+- **Verification requests** for draft PRs start with the recorded verdict
+  ([Draft verification](references/protocol.md#draft-verification)).
+  Assign each required review, including browser checks, to a fresh verification
   subagent. Give it the exact criteria, target, and permitted actions. Use the
   machine or project's verifier preference for new requests. When the user asks
   to let a check finish, apply a changed preference to the next request.
@@ -489,10 +491,14 @@ that goal and standing duties would interrupt the goal or wait behind it.
    updates the draft, and sends the evidence with
    `VERIFY REQUEST — <member> — <PR URL> — head <sha> — stream <slug> todo <id>`.
    Confirm the owner, PR, intended base and current head. Read
-   `coordinator.py stream todo show --name <slug> --id <id>`. Assign **one
-   fresh read-only verification subagent** to inspect the PR in the owner's
-   worktree when accessible. Pass its path, the base and head commits, the
-   structured task and validation evidence. If the host delivers background
+   `coordinator.py stream todo show --name <slug> --id <id>`. If this PR
+   already passed and the changes stay within the verified requirements,
+   keep the recorded verdict and its SHA. The owner continues under that
+   verdict, including after a base sync that preserves the reviewed changes.
+   Otherwise, match any pending review by PR, head and scope. If a new review
+   is needed, assign **one fresh read-only verification subagent** to inspect the
+   PR in the owner's worktree when accessible. Pass its path, the base and
+   head commits, the structured task and validation evidence. If the host delivers background
    results, dispatch independent reviews asynchronously and record the review
    handle and SHA on the existing todo. Continue triage while the review runs.
    Follow the [draft verification
