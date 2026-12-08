@@ -112,9 +112,12 @@ Read the full output of `scout tick` for alerts and missed windows.
    For time-windowed searches, check the parsed bounds before the first query:
    the start matches the last confirmed cursor and precedes the intended end.
    If either bound is invalid, reconstruct the window before paging. Advance
-   the cursor only after covering that window. In a recovery update, use the
-   recorded failure and recovery times for the outage and the successful
-   query's actual bounds for the interval you backfilled.
+   the cursor only after covering that window. If records can enter the
+   search index late, use the source's completeness watermark when available.
+   Otherwise, keep an overlap based on observed indexing delay. Reread that
+   interval on the next tick and deduplicate by stable record ID.
+   In a recovery update, give the recorded failure and recovery times for
+   the outage and the actual query bounds for the interval you backfilled.
 2. For each problem: `puppet.py scout alert --coordinator <coord> --name <name> --fingerprint <id:cause> --severity P0|P1|P2 [--kind gap] --text "<one line, no secret>"`.
    It prints `NEW` or `ESCALATED` (send it), or `SEEN` (do not send it again).
 3. Record the first clean observation for the fingerprint in the checkpoint. If the next tick also observes recovery, resolve the alert. The helper checks elapsed time and relies on the scout for both observations. Run `puppet.py scout resolve ... --fingerprint <id:cause>`. It prints `RESOLVED`: send `UPDATE ... recovered`. When it prints `NOT YET`, the alert stays open: send nothing, and do not run `resolve` again before the time it names. When `scout alert` prints `REOPENED`, the alert flaps: send it once, say it flaps, and wait for 2 clean ticks again. Give a gap the fingerprint of the one tool or query that failed, not of the whole provider.

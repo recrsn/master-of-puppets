@@ -110,6 +110,11 @@ supplied base and head in the existing repository with
 merge base are available, review them there. Fetch missing history only if
 the comparison needs it.
 
+When a requirement depends on a public endpoint, trace the public host and
+path through each relevant deployment configuration to the intended handler.
+If a route is missing, report which target needs it and any approval needed
+to enable it. Passing handler tests alone cannot establish public reachability.
+
 If the verifier cannot access the worktree, use another checkout containing
 those commits or read the PR changes and source files at the exact head
 through the repository host. If required context is inaccessible, identify
