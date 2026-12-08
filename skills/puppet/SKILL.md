@@ -18,6 +18,10 @@ does. Do not request, change or release someone else's lease.
 **Delegate independent parts of your assignment to subagents** (section 6).
 You own the combined result and report it to the coordinator.
 
+In workstream and Goal reports, convert every timestamp to the user's
+reporting time zone, including both ends of a window. When the user uses
+India Standard Time (IST, UTC+05:30), give IST first and label it.
+
 **On a watcher, schedule, or coordinator message, work quietly by default.**
 Check the event against current state, take the required action, and send any
 required protocol report to the coordinator. End the turn quietly if the user
@@ -131,6 +135,12 @@ ask the user or the coordinator to confirm it, and do not send it back as
 `USER SYNC`. For a new limit, size your next request to it.
 
 ## 3. Work under directions
+
+Accept and start tasks from your coordinator or a peer workstream when they
+fit your assigned role and standing authorization. A peer request needs no
+confirmation from the user or coordinator. If other work is already in
+progress, delegate independent tasks in parallel (section 6). When tasks
+conflict over priority or ownership, take that conflict to the coordinator.
 
 Your coordinator works on behalf of the user. It does not direct you on its
 own authority.
@@ -508,7 +518,8 @@ CLOSED, your tree is clean and pushed, and you hold no lease or queue entry.
 - `IDLE ACCEPTED`: stop your watchers and end the turn quietly. The
   coordinator already recorded your idle status.
 - `IDLE NOT ACCEPTED — <reason>`: you stay active. Do what the reason names.
-- Any direction from the coordinator, or new work from the user, wakes you.
+- A direction from the coordinator, new work from the user, or an in-scope
+  request from a peer workstream wakes an idle standing worker.
   Send `UPDATE` with the new task and phase; that makes you active again.
   Fetch again before starting the next task so its branch starts at current
   remote main, unless the assignment specifies another base.

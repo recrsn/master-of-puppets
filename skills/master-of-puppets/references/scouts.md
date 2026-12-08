@@ -87,7 +87,7 @@ explicit `STATUS?` or a reporting request from the coordinator.
 
 | Message | When |
 | --- | --- |
-| `ALERT — <name> — P0\|P1\|P2 — <fingerprint> — <one line>` | A new problem that is real and needs an owner. Below the line: the query, the count, the denominator and baseline, a link, the onset time (local time, with UTC in brackets), the confidence, the suspected change (PR, SHA, deploy time against onset), a read-only diagnosis (first failed phase, cause with evidence, customer impact, proposed fix; send as an UPDATE if it takes more than a few minutes) and the proposed owner type. |
+| `ALERT — <name> — P0\|P1\|P2 — <fingerprint> — <one line>` | A new problem that is real and needs an owner. Below the line: the query, the count, the denominator and baseline, a link, the onset time in the user's reporting time zone, the confidence, the suspected change (PR, SHA, deploy time against onset), a read-only diagnosis (first failed phase, cause with evidence, customer impact, proposed fix; send as an UPDATE if it takes more than a few minutes) and the proposed owner type. |
 | `UPDATE — <name> — <fingerprint> — <change>` | A known alert escalated, crossed a threshold or recovered. |
 | `GAP — <name> — P1\|P2 — <what it cannot observe> — <error>` | The scout's own read failed. P1 when the blindness also blinds members or a release watch (for example expired cloud CLI auth); P2 otherwise. |
 | `DONE — <name> — <target> — <end condition met> — <evidence>` | The end of a target-bound watch. Silence is not success. |

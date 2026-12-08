@@ -165,11 +165,16 @@ For a failed scheduled send, follow Protocol routes and your host guide's
 
 ## 3. Messages
 
+Use the user's reporting time zone for every event and both ends of every
+reported window. When the user uses India Standard Time (IST, UTC+05:30),
+give IST first, including when the source uses UTC or the host uses another
+zone. Keep source timestamps in queries and checkpoints.
+
 The types and their fields are in scouts.md, "Messages". In short:
 
 - `ALERT — <name> — P0|P1|P2 — <fingerprint> — <one line>`, then the evidence:
   - the query, the count, the denominator and baseline, and a link;
-  - the onset time in local time, with UTC in brackets;
+  - the onset time in the user's reporting time zone;
   - the confidence;
   - the suspected change (PR, SHA, deploy time against onset);
   - your read-only diagnosis: the first failed phase, the cause with

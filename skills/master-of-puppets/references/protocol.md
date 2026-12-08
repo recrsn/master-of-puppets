@@ -104,7 +104,11 @@ owner's worktree path when accessible. Have it inspect the committed code
 there: use `git diff <base>...<head>` to locate changes, then follow relevant
 callers, interfaces and tests to establish behavior. Read files at the
 requested commit (`git show <head>:<path>`) if the checkout is dirty or has
-moved. Leave the owner's checkout untouched.
+moved. Leave the owner's checkout untouched. Before fetching, check the
+supplied base and head in the existing repository with
+`git cat-file -e '<sha>^{commit}'` for each SHA. If both commits and their
+merge base are available, review them there. Fetch missing history only if
+the comparison needs it.
 
 If the verifier cannot access the worktree, use another checkout containing
 those commits or read the PR changes and source files at the exact head

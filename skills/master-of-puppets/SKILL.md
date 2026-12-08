@@ -758,6 +758,12 @@ hand. A script does the same thing each time and costs fewer tokens.
 
 ## Reporting to the user
 
+Carry the user's reporting time zone into WELCOME, helper calls and verifier
+briefs, including cross-machine assignments. Apply it to every reported time
+and both ends of each observation window. For India Standard Time (IST,
+UTC+05:30), write `02:15 IST (20:45 UTC the previous day)` when a UTC
+reference is needed. Keep original timestamps in queries and checkpoints.
+
 On a member message or heartbeat, first handle the protocol action. A
 successful WELCOME, recorded UPDATE or clean round ends there. When a user
 report is due, lead with the outcome or the decision they need to make.
