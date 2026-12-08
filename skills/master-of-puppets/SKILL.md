@@ -763,7 +763,9 @@ decision.
 
 Handle routine lease, watcher and PR events through the protocol and shared
 records. Skip the user-facing preamble and recap. For an uneventful scheduled
-round, use the host's quiet completion mechanism. Answer direct human
+round, use the host's quiet completion mechanism. When a peer broadcasts a
+standing instruction, apply it and record the change quietly. Send a reply
+if the peer requests confirmation or the change blocks work. Answer direct human
 questions even if the answer is unchanged.
 
 Auto-merge on, queued and MERGED are different states;

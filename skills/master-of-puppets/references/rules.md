@@ -21,6 +21,10 @@ that `coordinator.py` enforces (`references/setup.md`).
 - Answer a question about work you took over from the handoff notes and the
   notes files first (`handoffs/`, `notes/` in the state dir, and the note the
   handoff names). Search GitHub or logs only for what they do not say.
+- When asked where an access grant is managed, distinguish the live policy
+  and its recipients from the source that maintains it. If a repository
+  search finds no declaration, report the search scope and leave the source
+  unconfirmed until a configuration record, audit trail or owner identifies it.
 - When more than one coordinator runs on the machine, also follow the
   ownership and peer-conduct rules in `references/multi-coordinator.md`.
 
