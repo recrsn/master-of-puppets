@@ -606,7 +606,8 @@ def scout_cmd(args):
         early = (not accepted) and cur and quiet < 2 * tick_min - slack  # the 2-clean-tick rule: one good read after a flaky one is not recovery
         left = [a for a in st["openAlerts"] if a["fingerprint"] != args.fingerprint or early]
         out = (f"NOT YET: {args.fingerprint} was seen {quiet:.0f} min ago; resolve it after 2 clean ticks "
-               f"(in about {max(1, math.ceil(2 * tick_min - slack - quiet))} min); send nothing" if early
+               f"(in about {max(1, math.ceil(2 * tick_min - slack - quiet))} min); send nothing; "
+               'for an accepted or out-of-scope closure, pass --accepted --text "<reason>"' if early
                else ("RESOLVED (accepted): no UPDATE needed" if accepted else "RESOLVED: send UPDATE recovered")
                if len(left) < len(st["openAlerts"])
                else f"{args.fingerprint} is not open")

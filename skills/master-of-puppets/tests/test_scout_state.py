@@ -213,7 +213,9 @@ class ScoutState(unittest.TestCase):
 
     def test_accepted_resolve_closes_immediately_with_reason(self):
         self.assertIn("NEW", self.scout("alert", "--fingerprint", "f1", "--severity", "P2", "--text", "x"))
-        self.assertIn("NOT YET", self.scout("resolve", "--fingerprint", "f1"))
+        not_yet = self.scout("resolve", "--fingerprint", "f1")
+        self.assertIn("NOT YET", not_yet)
+        self.assertIn("--accepted --text", not_yet)
         err = io.StringIO()
         with redirect_stderr(err):
             rc = self.p.main(["scout", "resolve", "--coordinator", "a", "--name", "sc",
