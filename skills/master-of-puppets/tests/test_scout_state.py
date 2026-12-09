@@ -229,5 +229,14 @@ class ScoutState(unittest.TestCase):
         self.assertEqual(st["openAlerts"], [])
         self.assertEqual(st["resolvedWhy"]["f1"], "accepted by coordinator")
 
+    def test_tick_caps_old_alert_output_lines(self):
+        for i in range(25):
+            self.scout("alert", "--fingerprint", f"old-{i:02d}", "--severity", "P2", "--text", "x")
+        self.age(seen=25 * 60)
+        out = self.scout("tick")
+        self.assertIn("OLD×25", out.splitlines()[0])
+        self.assertEqual(out.count("\n  OLD "), self.p.OLD_DISPLAY_LIMIT)
+        self.assertIn("... and 5 more OLD alerts", out)
+
 if __name__ == "__main__":
     unittest.main()

@@ -490,6 +490,7 @@ def tell_cmd(args):
 
 
 FLAP_TICKS = 4  # tick lengths a resolved fingerprint is remembered: real ticks run late, and the rule is 2 clean ticks
+OLD_DISPLAY_LIMIT = 20  # cap per-tick OLD lines so large historical backlogs do not flood scout stdout
 
 
 def scout_cmd(args):
@@ -575,7 +576,10 @@ def scout_cmd(args):
             out += f"; {len(old_alerts)} not seen for 24 h; if the read is blocked, track the GAP separately and keep the original lastSeen:"
             out += "".join(f"\n  OLD {f}: confirmed on reread: puppet.py scout alert --name {args.name} ... --fingerprint {f}; "
                            f"two clean ticks: puppet.py scout resolve --name {args.name} --fingerprint {f}"
-                           for f in old_alerts)  # one per line: a cut summary line must not hide them
+                           for f in old_alerts[:OLD_DISPLAY_LIMIT])  # one per line: a cut summary line must not hide them
+            if len(old_alerts) > OLD_DISPLAY_LIMIT:
+                out += (f"\n  ... and {len(old_alerts) - OLD_DISPLAY_LIMIT} more OLD alerts "
+                        f"(run puppet.py scout show --name {args.name} for the full list)")
         if missed:
             acts.append("LATE")
             out += (f"\nLATE {missed['minutes']}m: no tick from {missed['from'][:19]}Z to {missed['to'][:19]}Z; "

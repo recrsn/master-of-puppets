@@ -427,7 +427,11 @@ overlap, integrate them sequentially. Collect and inspect the changes,
 resolve integration issues, and run the combined checks. When BUILD leases
 are on, serialize heavy local builds, tests and push hooks under your
 granted BUILD lease within its command scope. Queue a new lease if needed.
-You own integration, delivery and the report to the coordinator.
+You own integration, delivery and the report to the coordinator. When draft
+verification is required, tell editing subagents to open PRs as Draft
+(`--draft`) or leave PR creation, Ready, and auto-merge to you; subagents
+must never mark a PR Ready or enable auto-merge before you send
+`VERIFY REQUEST` and receive `VERIFIED`.
 
 When part of your work should run as its own task, send `TASK REQUEST` (the
 built-in subtype of the generic `<KIND> REQUEST` form in `protocol.md`,
