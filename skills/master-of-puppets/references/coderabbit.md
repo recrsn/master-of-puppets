@@ -35,8 +35,8 @@ The owner of the PR handles each finding (`rules.md`, rule 4): verify it
 against the source, fix a valid one and explain why a finding is skipped.
 Push the fix and let hosted review resolve addressed threads. After approval,
 resolve any addressed threads still open directly on GitHub. Keep unresolved
-findings open. Do not post automatic `@coderabbitai review` or
-`@coderabbitai resolve` comments.
+findings open. Do not post automatic `@coderabbitai review`,
+`@coderabbitai resolve`, or `@coderabbitai approve` comments.
 
 ## Local review
 
