@@ -126,7 +126,14 @@ Read the full output of `scout tick` for alerts and missed windows.
    on-demand system with no input is healthy (scouts.md, "Severity and routing").
 5. When a read fails, record the affected query with `--kind gap` and send
    `GAP`. Once the coordinator acknowledges it, retry that query at most
-   once an hour while it keeps failing, with a timeout. Once it succeeds,
+   once an hour while it keeps failing, with a timeout. If the gap is caused
+   by expired credentials, a revoked login, or another human-owned access
+   block, name the re-authentication action needed in the `GAP` and ask the
+   coordinator to escalate it for human action. While that login stays
+   expired without an explicit coordinator park/deferral, re-escalate via
+   `UPDATE — <name> — <fingerprint> — escalated` at most once every 4 hours
+   with how long the target has been blind (and tell the user directly if
+   unacknowledged after 4 hours). Once it succeeds,
    resume paging from the last confirmed cursor at the rate the source and
    operator allow. Keep live checks on schedule and save the next historical
    cursor if the backfill spans ticks.
