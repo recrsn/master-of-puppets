@@ -107,7 +107,7 @@ puppet.py scout show --name N | python3 -c 'import json, sys; print(json.load(sy
 
 Read the full output of `scout tick` for alerts and missed windows.
 
-0. Schedule the next tick first (step 7), so a tick that hangs (for example across a machine sleep) does not break the chain. When the last tick was less than half an interval ago (a catch-up run after a wake), record `scout tick` and stop; the tick prints `EARLY` then. A `tick --reread` after LATE in the same turn is never EARLY; another second tick in the same turn (to add `--state`) prints EARLY, and you go on. Run one tick per turn where you can, with `--state` on it. A tick your coordinator asked for runs in full.
+0. Schedule the next tick first (step 7), so a tick that hangs (for example across a machine sleep) does not break the chain. Skip a catch-up run after a wake only when the previous sweep already covered the current window (less than half an interval ago); do not abort an on-schedule tick merely because a slow previous sweep finished recently and stamped `tickAt` late (`EARLY` from a long sweep is not a duplicate catch-up). A `tick --reread` after LATE in the same turn is never EARLY; another second tick in the same turn (to add `--state`) prints EARLY, and you go on. Run one tick per turn where you can, with `--state` on it. A tick your coordinator asked for runs in full.
 1. Check every target with read-only tools only (scouts.md, "Permissions").
    For time-windowed searches, check the parsed bounds before the first query:
    the start matches the last confirmed cursor and precedes the intended end.
@@ -126,11 +126,13 @@ Read the full output of `scout tick` for alerts and missed windows.
    on-demand system with no input is healthy (scouts.md, "Severity and routing").
 5. When a read fails, record the affected query with `--kind gap` and send
    `GAP`. Once the coordinator acknowledges it, retry that query at most
-   once an hour while it keeps failing, with a timeout. If the gap is caused
-   by expired credentials, a revoked login, or another human-owned access
-   block, name the re-authentication action needed in the `GAP` and ask the
-   coordinator to escalate it for human action. While that login stays
-   expired without an explicit coordinator park/deferral, re-escalate via
+   once an hour while it keeps failing, with a timeout. If the gap is a
+   persistent `BLOCKER` that requires human or external action to unblock
+   (for example expired credentials or login, missing permissions, an
+   offline proxy or helper, or broken tooling — not a transient timeout),
+   state the exact unblocking action needed in the `GAP` and ask the
+   coordinator to escalate it as a `BLOCKER`. While that blocker stays
+   unresolved without an explicit coordinator park/deferral, re-escalate via
    `UPDATE — <name> — <fingerprint> — escalated` at most once every 4 hours
    with how long the target has been blind (and tell the user directly if
    unacknowledged after 4 hours). Once it succeeds,
