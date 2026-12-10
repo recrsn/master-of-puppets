@@ -120,7 +120,8 @@ those commits or read the PR changes and source files at the exact head
 through the repository host. If required context is inaccessible, identify
 the missing evidence and withhold a pass. Return a verdict against each
 requirement and subtask, identifying scope drift, missed edge cases or
-unapproved high-risk changes. Apply the [draft scope and limits rule](rules.md#scope-and-limits-in-a-draft)
+unapproved high-risk changes, and confirm the PR body follows the repository's
+PR template when one exists. Apply the [draft scope and limits rule](rules.md#scope-and-limits-in-a-draft)
 to each new restriction; identify the unsupported change in a failed verdict.
 
 Issue the first VERIFIED reply only after the fresh subagent returns a passing

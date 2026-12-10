@@ -173,6 +173,8 @@ Preserve required checks, branch protections and git hooks.
   separate PR for a remaining defect and describe what the first fix misses.
 - **Prepare the draft.** Run the [applicable local checks](../master-of-puppets/references/rules.md).
   Commit, push, and open or update the PR within the authority granted.
+  Follow the repository's PR template when present (for example
+  `.github/pull_request_template.md`) instead of an ad-hoc body.
   Use a draft (`gh pr create --draft` or `pull_request_create` with `draft: true`)
   while work or required pre-Ready verification is pending. Bind the PR
   as your host guide directs.
