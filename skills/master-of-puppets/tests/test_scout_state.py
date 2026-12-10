@@ -238,5 +238,18 @@ class ScoutState(unittest.TestCase):
         self.assertEqual(out.count("\n  OLD "), self.p.OLD_DISPLAY_LIMIT)
         self.assertIn("... and 5 more OLD alerts", out)
 
+    def test_tick_warns_compact_on_large_state_and_truncates_late_cursor(self):
+        big = "x" * (self.p.STATE_WARN_BYTES + 100)
+        out = self.scout("tick", "--state", big)
+        self.assertIn("COMPACT", out.splitlines()[0].split("ACT:")[1])
+        self.assertIn("prune resolved history", out)
+        # LATE must truncate oversized cursor preview instead of flooding stdout
+        self.age(tick=45)
+        late_out = self.scout("tick", "--state", "compact cursor")
+        self.assertIn("LATE 45m", late_out)
+        self.assertIn(f"({len(big)} chars; run puppet.py scout show --name sc)", late_out)
+        self.assertNotIn("COMPACT", late_out.splitlines()[0])
+        self.assertLess(len(late_out), 2000)
+
 if __name__ == "__main__":
     unittest.main()

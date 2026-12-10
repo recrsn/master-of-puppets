@@ -491,6 +491,8 @@ def tell_cmd(args):
 
 FLAP_TICKS = 4  # tick lengths a resolved fingerprint is remembered: real ticks run late, and the rule is 2 clean ticks
 OLD_DISPLAY_LIMIT = 20  # cap per-tick OLD lines so large historical backlogs do not flood scout stdout
+STATE_WARN_BYTES = 16384  # warn with ACT: COMPACT when checkpoint state exceeds 16 KiB
+LATE_CURSOR_LIMIT = 500  # cap LATE cursor preview so bloated checkpoints do not flood tick stdout
 
 
 def scout_cmd(args):
@@ -582,9 +584,17 @@ def scout_cmd(args):
                         f"(run puppet.py scout show --name {args.name} for the full list)")
         if missed:
             acts.append("LATE")
+            cursor = missed.get("cursor") or "(none)"
+            if len(cursor) > LATE_CURSOR_LIMIT:
+                cursor = cursor[:LATE_CURSOR_LIMIT] + f"... ({len(cursor)} chars; run puppet.py scout show --name {args.name})"
             out += (f"\nLATE {missed['minutes']}m: no tick from {missed['from'][:19]}Z to {missed['to'][:19]}Z; "
-                    f"the cursor then was: {missed['cursor'] or '(none)'}. Read that window again, then run "
+                    f"the cursor then was: {cursor}. Read that window again, then run "
                     f"scout tick --reread; until then each tick prints this")
+        state_bytes = len(((st.get("state") or {}).get("text") or "").encode("utf-8"))
+        if state_bytes > STATE_WARN_BYTES:
+            acts.append("COMPACT")
+            warn += (f"\nCOMPACT: checkpoint state is {state_bytes} bytes (over {STATE_WARN_BYTES} bytes); "
+                     "prune resolved history and superseded notes into a compact cursor on the next tick --state/--file")
     elif args.scmd == "alert":
         old = next((a for a in st["openAlerts"] if a["fingerprint"] == args.fingerprint), None)
         if old is None:
