@@ -20,7 +20,7 @@ deferred: load one by name before you call it.
 | Start a subagent | Claude `Agent`, Codex `collaboration.spawn_agent`, Antigravity ACP `invoke_subagent`, or `delegate_task` |
 | Start an independent session (coordinators only) | When the user requests a new session, use `t3_thread_launch` with the enrollment line first in the prompt. Start each member at or below your own runtime mode ("Starting sessions", below). |
 | Ask the user | Claude `AskUserQuestion`; Codex `request_user_input_async`; Antigravity ACP `ask_question`; plain chat as the last choice |
-| Bind a PR | `link_pull_request` with the full URL; `watch_pull_request` when asked to watch it |
+| Create or bind a PR | `pull_request_create` (pass `draft: true` whenever draft verification is required); `link_pull_request` with the full URL; `watch_pull_request` when asked to watch it; `unwatch_pull_request` while a PR is paused or held on a prerequisite |
 | Open the dashboard | Give the user `http://localhost:4720/` |
 
 When reading a PR diff with `pull_request_read`, the patch text is in

@@ -173,7 +173,8 @@ Preserve required checks, branch protections and git hooks.
   separate PR for a remaining defect and describe what the first fix misses.
 - **Prepare the draft.** Run the [applicable local checks](../master-of-puppets/references/rules.md).
   Commit, push, and open or update the PR within the authority granted.
-  Use a draft while work or required pre-Ready verification is pending. Bind the PR
+  Use a draft (`gh pr create --draft` or `pull_request_create` with `draft: true`)
+  while work or required pre-Ready verification is pending. Bind the PR
   as your host guide directs.
 - **When the project or user requires draft verification, request it before marking Ready.** Before sending the draft, check
   every new limit or gate against the [scope and evidence rule](../master-of-puppets/references/rules.md#scope-and-limits-in-a-draft).
@@ -199,8 +200,10 @@ Preserve required checks, branch protections and git hooks.
     disable auto-merge and return the PR to draft. Agree on the new scope,
     push and validate the revised head, then request verification again.
   - Keep auto-merge off when a user hold or project gate requires manual
-    clearance. Escalate steps beyond standing authority under the
-    [approval rules](../master-of-puppets/references/rules.md).
+    clearance. When a PR is paused or held waiting on a prerequisite PR, return
+    it to draft if needed and stop watching it (e.g. `unwatch_pull_request`) to
+    avoid no-op watch churn, then re-watch when resuming. Escalate steps beyond
+    standing authority under the [approval rules](../master-of-puppets/references/rules.md).
   - An app watch may end at merge without a merged event. Check PR state at
     each wake until MERGED. In the turn you see the merge, send `MERGED`.
     For every PR that ships a production change, including each qualifying

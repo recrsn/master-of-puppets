@@ -124,7 +124,8 @@ unapproved high-risk changes. Apply the [draft scope and limits rule](rules.md#s
 to each new restriction; identify the unsupported change in a failed verdict.
 
 Issue the first VERIFIED reply only after the fresh subagent returns a passing
-verdict on this PR's requirements. This also applies to test-only PRs. If the only
+verdict on this PR's requirements. This also applies to test-only, small, or
+config-only PRs; never self-issue a first VERIFIED from a direct `git diff`. If the only
 result is output from a background diff or test command, give it to the
 reviewer as evidence and wait for the verdict.
 Before recording the result, confirm the draft head and agreed scope still
