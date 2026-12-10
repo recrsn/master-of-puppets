@@ -138,7 +138,11 @@ withhold the normal auto-merge message.
 
 After a pass the owner handles in-scope review fixes, CI and conflict
 resolution through merge. Request verification again if the work crosses
-the verified requirements. Report MERGED with the merge SHA.
+the verified requirements. When verifying a delta re-verification request,
+always confirm its base SHA matches the last recorded `VERIFIED` head SHA
+(never an unverified intermediate push); if the requested base does not
+match, verify the full diff from the last `VERIFIED` SHA (or base branch)
+so no intermediate commit skips verification. Report MERGED with the merge SHA.
 
 ## Routes
 

@@ -199,11 +199,18 @@ Preserve required checks, branch protections and git hooks.
   - Before pushing a substantive change beyond the verified requirements,
     disable auto-merge and return the PR to draft. Agree on the new scope,
     push and validate the revised head, then request verification again.
+    Always anchor any delta `VERIFY REQUEST` at the last `VERIFIED` head SHA,
+    never an unverified intermediate push.
   - Keep auto-merge off when a user hold or project gate requires manual
-    clearance. When a PR is paused or held waiting on a prerequisite PR, return
-    it to draft if needed and stop watching it (e.g. `unwatch_pull_request`) to
-    avoid no-op watch churn, then re-watch when resuming. Escalate steps beyond
-    standing authority under the [approval rules](../master-of-puppets/references/rules.md).
+    clearance. When a PR is blocked on a user decision (for example approving
+    accepted-risk review threads or a design choice), send `BLOCKED` to your
+    coordinator so it can surface the decision — do not just repeat the
+    question in your own thread. When a PR is paused or held waiting on a
+    prerequisite PR or user decision with no automated progress possible,
+    return it to draft if needed and stop watching it (e.g.
+    `unwatch_pull_request`) to avoid no-op watch churn, then re-watch when
+    resuming. Escalate steps beyond standing authority under the
+    [approval rules](../master-of-puppets/references/rules.md).
   - An app watch may end at merge without a merged event. Check PR state at
     each wake until MERGED. In the turn you see the merge, send `MERGED`.
     For every PR that ships a production change, including each qualifying
