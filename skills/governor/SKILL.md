@@ -52,16 +52,28 @@ Below, `puppet.py` means
 
 Run each pass quietly and systematically:
 
-1. **Discover live topology and verify coordinator liveness.** Inspect local
-   coordinator(s) and unsettled workstream, Goal and scout threads (excluding
-   subagents), plus any reachable linked remote environments. If a remote
-   machine is asleep or unreachable, skip it gracefully and note it only if an
-   urgent cross-machine dependency is blocked on it. For each active
-   coordinator, check both its `roster.json` heartbeat freshness and its latest
-   3–4 turns: if its heartbeat has stalled (for example >30 min past cadence)
-   or consecutive runs complete with empty output and zero tool calls while
-   heartbeats or member requests go unanswered, escalate **P0 immediately** to
-   `master` (or the user) for session recovery or coordinator handoff.
+1. **Discover live topology and auto-recover local coordinators.** Inspect
+   local coordinator(s) and unsettled workstream, Goal and scout threads
+   (excluding subagents), plus any reachable linked remote environments. If a
+   remote machine is asleep or unreachable, skip it gracefully and note it only
+   if an urgent cross-machine dependency is blocked on it. Keep coordinator
+   liveness checks and automatic self-heal **strictly same-machine** — never
+   run cross-machine liveness watches between linked hosts. For each **local**
+   active coordinator, check its `roster.json` heartbeat freshness and latest
+   3–4 turns:
+   - **Empty-completion streak (`>= 3` consecutive empty completions —
+     `status=completed` with zero assistant output and zero tool calls):**
+     automatically send a recovery message with `freshContext: true`
+     instructing the coordinator to reload its roster/state and drain its
+     backlog, then verify the recovery run produces real output. If
+     `freshContext: true` still exits empty, escalate **P0 immediately** to
+     `master` (or the user) for fresh-thread replacement.
+   - **Hung run (`status=running` with no new items for `> 30m`):** interrupt
+     the hung run and send a concise resume message; if interrupt+resume fails
+     or the heartbeat stays stalled, escalate **P0 immediately** to `master`
+     (or the user).
+   - **Report auto-recovery:** send a concise note to `master` (or the user)
+     whenever you trigger a local self-heal action, including the outcome.
 2. **Audit active workstreams** (check the latest 3–4 messages and linked PR
    watch state of each unsettled workstream):
    - **Planned-but-unstarted work:** an agent stopped at "I will/would do X" or

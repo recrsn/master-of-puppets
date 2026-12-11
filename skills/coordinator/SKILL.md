@@ -237,7 +237,10 @@ as workstreams, members or scouts.
   todos accurate so fleet audits reflect real state. Act on concrete
   rebalancing, split, Goal spin-out or cleanup directives within standing
   authority, and route any action that requires user approval to `master` (or
-  the user). Avoid ack-of-ack echo loops when a directive needs no reply.
+  the user). Avoid ack-of-ack echo loops when a directive needs no reply. If
+  the registered `governor` is on the **same host** (no `environment_id`),
+  check its liveness and self-heal it during your heartbeat round; never add
+  cross-machine liveness watches.
 
 ### Resource helpers
 
@@ -650,14 +653,26 @@ Runs from the schedule in "Coordinator start", step 5, and whenever you resume.
    `NO-ANSWER` (still no progress after the check-in: tell the user which
    stream and todos are stuck). Each line gives the members' last update too:
    when members report but the list did not move, update the list first.
-6. For each remote peer with shared work, reconcile changes since the last
+6. **Same-host governor liveness and self-heal** (only when a local `governor`
+   route is registered with no `environment_id`; never watch or auto-recover a
+   remote host's governor — keep liveness strictly same-machine): check the
+   local governor's latest 3–4 turns.
+   - If it has a hung run (`status=running` with no new items for `> 30m`),
+     interrupt it and send a concise resume message.
+   - If it has `>= 3` consecutive empty completions (`status=completed` with zero
+     assistant output and zero tool calls), send a recovery message with
+     `freshContext: true` instructing it to reload its roster/schedule and run
+     a pass, then verify the recovery run produces real output.
+   - Report any auto-recovery action concisely to `master` (or the user), and
+     escalate **P0 immediately** to `master` (or the user) if recovery fails.
+7. For each remote peer with shared work, reconcile changes since the last
    ledger note. Read new peer messages, apply verified changes locally, and
    send outstanding local changes to shared PRs, streams, handoffs, watches
    and rules. When the records disagree or ownership or coverage needs
    confirmation, ask the peer for the missing facts. Revisit undelivered
    messages even if a newer ledger note exists. Skip requests the transport
    accepted that are still awaiting a reply. See [Remote coordinators](../master-of-puppets/references/remote-coordinators.md#ownership).
-7. Apply [Reporting to the user](#reporting-to-the-user). If the round found
+8. Apply [Reporting to the user](#reporting-to-the-user). If the round found
    nothing reportable, finish quietly.
 
 ### Idle worktrees
