@@ -69,7 +69,11 @@ SAMPLES_KEPT = 5
 SAMPLES_TRUSTED = 3
 MINUTES_KEPT = 10
 MEMORY = os.path.join(DIR, "memory")
+RULES = os.path.join(DIR, "rules")
 WORKFLOWS = os.path.join(DIR, "workflows")
+RULE_SCOPES = ("fleet", "machine", "project")
+RULE_ROLES = ("all", "coordinator", "puppet", "scout", "master", "governor", "helper")
+RULE_ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 
 
 # ---------------------------------------------------------------- server and clients
@@ -1816,7 +1820,7 @@ def notify(to, message):
 # ---------------------------------------------------------------- read commands (coordinator.py and puppet.py)
 
 
-READS = ("roster", "whoami", "memory", "helper", "role", "inbox", "ledger", "events", "who", "sizes", "route", "host")
+READS = ("roster", "whoami", "memory", "rules", "helper", "role", "inbox", "ledger", "events", "who", "sizes", "route", "host")
 AGO = re.compile(r"^(\d+)([smhd])$")
 AGO_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 
@@ -1872,6 +1876,214 @@ def memory_path(project_root=None):
     return os.path.join(MEMORY, f"{name}.json"), name
 
 
+def rules_project_path(key, archive=False):
+    if archive:
+        return os.path.join(RULES, "archive", f"project-{key}.md"), key
+    return os.path.join(RULES, "projects", f"{key}.md"), key
+
+
+def rules_path(scope, project_root=None, archive=False):
+    if scope == "fleet":
+        return (os.path.join(RULES, "archive", "fleet.md") if archive else os.path.join(RULES, "fleet.md")), "fleet"
+    if scope == "machine":
+        return (os.path.join(RULES, "archive", "machine.md") if archive else os.path.join(RULES, "machine.md")), "machine"
+    if scope == "project":
+        if not project_root:
+            raise ValueError("project scope requires --project-root")
+        key = project_key(project_root)[0]
+        return rules_project_path(key, archive=archive)
+    raise ValueError(f"unknown rules scope: {scope}")
+
+
+def rule_timestamp(value):
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("missing rule updated timestamp")
+    stamp = dt.datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    if stamp.utcoffset() is None:
+        raise ValueError(f"rule updated timestamp needs a time zone: {value}")
+    return stamp
+
+
+def parse_applies(value):
+    if isinstance(value, list):
+        items = [str(x).strip().lower() for x in value if str(x).strip()]
+    else:
+        items = [x.strip().lower() for x in str(value or "all").split(",") if x.strip()]
+    return items or ["all"]
+
+
+def parse_rulebook(text):
+    """Parse a categorized Markdown rulebook into a list of rule dicts (stdlib-only, zero external deps)."""
+    rules = []
+    category = "General"
+    cur = None
+    in_meta = False
+    body_lines = []
+
+    def finish():
+        nonlocal cur, body_lines
+        if cur is None:
+            return
+        body = "\n".join(body_lines).strip()
+        cur["body"] = body
+        cur.setdefault("status", "active")
+        cur["applies"] = parse_applies(cur.get("applies", "all"))
+        cur.setdefault("by", "coordinator")
+        rules.append(cur)
+        cur = None
+        body_lines = []
+
+    for raw in text.splitlines():
+        line = raw.rstrip("\r")
+        if line.startswith("## ") and not line.startswith("### "):
+            finish()
+            category = line[3:].strip() or "General"
+            continue
+        if line.startswith("### "):
+            finish()
+            hdr = line[4:].strip()
+            if ":" in hdr:
+                rid, title = hdr.split(":", 1)
+                rid, title = rid.strip(), title.strip()
+            else:
+                rid, title = hdr, hdr
+            cur = {"id": rid, "title": title, "category": category}
+            in_meta = True
+            body_lines = []
+            continue
+        if cur is None:
+            continue
+        if in_meta:
+            m = re.match(r"^- ([a-z][a-z0-9_-]*):\s*(.*)$", line)
+            if m:
+                k, v = m.group(1), m.group(2).strip()
+                if k == "id" and v:
+                    cur["id"] = v
+                elif k == "applies":
+                    cur["applies"] = parse_applies(v)
+                else:
+                    cur[k] = v
+                continue
+            if not line.strip():
+                in_meta = False
+                continue
+            in_meta = False
+        body_lines.append(line)
+    finish()
+    return rules
+
+
+def validate_rulebook(rules):
+    """Validate a list of rule dicts; raises ValueError on invalid id, status, timestamp or duplicates."""
+    seen = set()
+    for r in rules:
+        rid = r.get("id")
+        if not isinstance(rid, str) or not RULE_ID_RE.fullmatch(rid):
+            raise ValueError(f"invalid rule id: {rid!r}")
+        if rid in seen:
+            raise ValueError(f"duplicate rule id: {rid}")
+        seen.add(rid)
+        if not (r.get("title") or "").strip():
+            raise ValueError(f"rule {rid} is missing a title")
+        if not (r.get("body") or "").strip():
+            raise ValueError(f"rule {rid} is missing a body")
+        status = (r.get("status") or "").strip()
+        if status not in ("active", "retired") and not (
+            status.startswith("superseded-by:") and RULE_ID_RE.fullmatch(status.split(":", 1)[1])
+        ):
+            raise ValueError(f"rule {rid} has invalid status: {status!r}")
+        applies = parse_applies(r.get("applies", "all"))
+        bad_roles = [x for x in applies if x not in RULE_ROLES]
+        if bad_roles:
+            raise ValueError(f"rule {rid} has unknown applies roles: {', '.join(bad_roles)}")
+        rule_timestamp(r.get("updated"))
+    return True
+
+
+def render_rulebook(doc_title, rules):
+    """Render rules deterministically as a categorized Markdown rulebook."""
+    lines = [f"# {doc_title}", ""]
+    by_cat = {}
+    for r in rules:
+        by_cat.setdefault(r.get("category") or "General", []).append(r)
+    for cat, items in by_cat.items():
+        lines.append(f"## {cat}")
+        lines.append("")
+        for r in items:
+            lines.append(f"### {r['id']}: {r['title']}")
+            lines.append(f"- id: {r['id']}")
+            lines.append(f"- status: {r.get('status', 'active')}")
+            lines.append(f"- applies: {', '.join(parse_applies(r.get('applies', 'all')))}")
+            lines.append(f"- updated: {r['updated']}")
+            lines.append(f"- by: {r.get('by', 'coordinator')}")
+            for opt in ("supersedes", "superseded-by", "reason"):
+                if r.get(opt):
+                    lines.append(f"- {opt}: {r[opt]}")
+            lines.append("")
+            lines.append(r["body"].strip())
+            lines.append("")
+    return "\n".join(lines).rstrip() + "\n"
+
+
+def load_rulebook(path, *, strict=False):
+    try:
+        with open(path, encoding="utf-8") as f:
+            rules = parse_rulebook(f.read())
+    except FileNotFoundError:
+        return []
+    if strict:
+        validate_rulebook(rules)
+    return rules
+
+
+def write_rulebook(path, doc_title, rules):
+    validate_rulebook(rules)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    text = render_rulebook(doc_title, rules)
+    tmp = f"{path}.{os.getpid()}.{uuid.uuid4().hex[:6]}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def rules_present(project_root=None):
+    checks = [rules_path("fleet")[0], rules_path("machine")[0]]
+    if project_root:
+        checks.append(rules_path("project", project_root)[0])
+    return any(os.path.exists(p) for p in checks)
+
+
+def all_active_rules(role=None, project_root=None, scope="all", include_archived=False):
+    """Return [(scope_label, rule_dict), ...] matching scope, status and optional role."""
+    scopes = ["fleet", "machine"] + (["project"] if project_root else []) if scope == "all" else [scope]
+    want_role = role.lower() if role and role.lower() != "all" else None
+    out = []
+    for sc in scopes:
+        path, key = rules_path(sc, project_root if sc == "project" else None)
+        label = sc if sc != "project" else f"project:{key}"
+        items = load_rulebook(path)
+        if include_archived:
+            apath, _ = rules_path(sc, project_root if sc == "project" else None, archive=True)
+            items = items + load_rulebook(apath)
+        for r in items:
+            if not include_archived and r.get("status", "active") != "active":
+                continue
+            applies = parse_applies(r.get("applies", "all"))
+            if want_role and "all" not in applies and want_role not in applies:
+                continue
+            out.append((label, r))
+    return out
+
+
+def rules_revision(project_root=None):
+    """Short 8-char SHA-256 revision over all active rules across fleet, machine and optional project."""
+    rows = []
+    for label, r in all_active_rules(project_root=project_root):
+        rows.append([label, r["id"], r.get("updated", ""), r.get("title", ""), r.get("body", ""), parse_applies(r.get("applies", "all"))])
+    raw = json.dumps(rows, sort_keys=True, ensure_ascii=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()[:8]
+
+
 def workflow_path(project_root=None):
     name = project_key(project_root)[0] if project_root else "machine"
     return os.path.join(WORKFLOWS, f"{name}.md"), name
@@ -1886,9 +2098,9 @@ def since_time(text):
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def add_read_commands(sub, memory=None, helpers=None, roles=None):
-    """roster, whoami, memory list, helper list, role list, inbox, ledger, events and who. Both CLIs offer them;
-    coordinator.py passes its memory, helper and role subparsers so write subcommands sit beside list."""
+def add_read_commands(sub, memory=None, helpers=None, roles=None, rules=None):
+    """roster, whoami, memory list, rules list/rev/validate, helper list, role list, inbox, ledger, events and who.
+    Both CLIs offer them; coordinator.py passes its memory, rules, helper and role subparsers so write subcommands sit beside list."""
     sub.add_parser("roster")
     if helpers is None:
         helpers = sub.add_parser("helper").add_subparsers(dest="hcmd", required=True)
@@ -1903,6 +2115,19 @@ def add_read_commands(sub, memory=None, helpers=None, roles=None):
     ml = memory.add_parser("list")
     ml.add_argument("--project-root")
     ml.add_argument("--json", action="store_true")
+    if rules is None:
+        rules = sub.add_parser("rules", help="Markdown rulebooks (fleet, machine, project)").add_subparsers(dest="rucmd", required=True)
+    rl = rules.add_parser("list", help="list active rules across fleet, machine and project")
+    rl.add_argument("--scope", choices=("fleet", "machine", "project", "all"), default="all")
+    rl.add_argument("--role", choices=RULE_ROLES)
+    rl.add_argument("--project-root")
+    rl.add_argument("--include-archived", action="store_true")
+    rl.add_argument("--json", action="store_true")
+    rv = rules.add_parser("rev", help="print the 8-char active rules revision hash")
+    rv.add_argument("--project-root")
+    rval = rules.add_parser("validate", help="validate Markdown rulebook syntax and metadata")
+    rval.add_argument("--scope", choices=("fleet", "machine", "project", "all"), default="all")
+    rval.add_argument("--project-root")
     for name, what in (("inbox", "coordinator messages (inbox.jsonl)"), ("ledger", "the shared ledger (ledger.jsonl)"),
                        ("events", "lease and roster events (events.log)")):
         r = sub.add_parser(name, help=what)
@@ -2106,14 +2331,41 @@ def read_cmd(args):
         return 0
     if args.cmd == "whoami":
         me = find_session(roster, args.session_id or session_identity()[0])
+        if me:
+            wt = me.get("worktree")
+            me = dict(me, rulesRev=rules_revision(wt if wt and os.path.isdir(wt) else None))
         print(json.dumps(me or {"role": "none"}))
         return 0 if me else 3
+    if args.cmd == "rules":
+        return rules_read_cmd(args)
     if args.cmd == "roster":
         for c in roster["coordinators"].values():
             c["live"] = live(c)
         print(json.dumps(roster, indent=1))
         return 0
     scopes = [memory_path()] + ([memory_path(args.project_root)] if args.project_root else [])
+    if rules_present(args.project_root) and not any(os.path.exists(p) for p, _ in scopes):
+        rows = all_active_rules(project_root=args.project_root)
+        if args.json:
+            by_scope = {}
+            for sc, r in rows:
+                by_scope.setdefault(sc, []).append({
+                    "id": r["id"], "kind": "rule", "title": r["title"], "category": r.get("category", "General"),
+                    "text": f"{r['title']}: {r['body']}", "by": r.get("by", ""), "at": r.get("updated", ""),
+                })
+            print(json.dumps(by_scope, indent=1))
+            return 0
+        print(f"Rules revision: {rules_revision(args.project_root)}")
+        if not rows:
+            print("  (none)")
+            return 0
+        cur_sc = None
+        for sc, r in rows:
+            if sc != cur_sc:
+                print(f"{sc}:")
+                cur_sc = sc
+            print(f"  - [{r['id']}] {r['title']} ({r.get('category', 'General')}, {r.get('by', '')}, {r.get('updated', '')[:10]}): {r['body']}")
+        return 0
     out = {name: (read_json(path) or {}).get("entries", []) for path, name in scopes}
     if args.json:
         print(json.dumps(out, indent=1))
@@ -2125,6 +2377,47 @@ def read_cmd(args):
         if not entries:
             print("  (none)")
     return 0
+
+
+def rules_read_cmd(args):
+    try:
+        if args.rucmd == "rev":
+            print(rules_revision(args.project_root))
+            return 0
+        if args.rucmd == "validate":
+            scopes = ["fleet", "machine"] + (["project"] if args.project_root else []) if args.scope == "all" else [args.scope]
+            checked = 0
+            for sc in scopes:
+                for arch in (False, True):
+                    path, _ = rules_path(sc, args.project_root if sc == "project" else None, archive=arch)
+                    if os.path.exists(path):
+                        items = load_rulebook(path, strict=True)
+                        checked += len(items)
+            print(f"valid ({checked} rules checked, rev {rules_revision(args.project_root)})")
+            return 0
+        rows = all_active_rules(role=args.role, project_root=args.project_root, scope=args.scope,
+                                include_archived=args.include_archived)
+        if args.json:
+            print(json.dumps({"rev": rules_revision(args.project_root),
+                              "rules": [dict(r, scope=sc) for sc, r in rows]}, indent=1))
+            return 0
+        print(f"rules-rev: {rules_revision(args.project_root)}")
+        if not rows:
+            print("(no matching rules)")
+            return 0
+        cur_sc = None
+        for sc, r in rows:
+            if sc != cur_sc:
+                print(f"\n[{sc}]")
+                cur_sc = sc
+            applies = ", ".join(parse_applies(r.get("applies", "all")))
+            print(f"  - [{r['id']}] ({r.get('category', 'General')} | {r.get('status', 'active')} | applies={applies}) {r['title']}")
+            for bline in r["body"].splitlines():
+                print(f"      {bline}")
+        return 0
+    except (OSError, ValueError) as exc:
+        print(f"rules {args.rucmd}: {exc}", file=sys.stderr)
+        return 2
 
 
 # ---------------------------------------------------------------- PR watching

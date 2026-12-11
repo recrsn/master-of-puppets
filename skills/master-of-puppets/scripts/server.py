@@ -61,7 +61,10 @@ import urllib.request
 # python3 -I keeps the script's own directory off sys.path; moplib is its sibling.
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 sys.dont_write_bytecode = True  # no __pycache__ in the shared state dir
-from moplib import CLASS_NAME, MEMORY, PRS_STATE, load_machine, load_project, registry, run_pr_poller  # noqa: E402
+from moplib import (  # noqa: E402
+    CLASS_NAME, MEMORY, PRS_STATE, RULES, RULE_ID_RE, load_machine, load_project, load_rulebook,
+    parse_applies, registry, rules_path, rules_present, rules_project_path, rules_revision, run_pr_poller,
+)
 import coordinator as coordinator_cmds  # noqa: E402
 import moplib  # noqa: E402
 import puppet as puppet_cmds  # noqa: E402
@@ -1069,8 +1072,62 @@ def render_config():
     return "".join(out)
 
 
+def render_md_rules(projects):
+    scopes = [("fleet", "Fleet (cross-machine)", rules_path("fleet")[0], None),
+              ("machine", "Machine (host-local)", rules_path("machine")[0], None)]
+    seen = {"fleet", "machine"}
+    for path in sorted(glob.glob(os.path.join(RULES, "projects", "*.md"))):
+        key = os.path.basename(path)[:-3]
+        p = projects.get(key) or {}
+        scopes.append((key, p.get("name") or key, path, p.get("root")))
+        seen.add(key)
+    for k, p in projects.items():
+        if k not in seen:
+            scopes.append((k, p.get("name") or k, rules_project_path(k)[0], p["root"]))
+    rev = rules_revision()
+    out = [f'<main class="page"><p class="t3">Markdown rulebooks (<span class="mono">rules-rev {e(rev)}</span>). '
+           'Saving runs <span class="mono">coordinator.py rules</span>, or edit <span class="mono">rules/*.md</span> directly. '
+           'Limits are not rules: set them on Config.</p>']
+    for key, label, path, root in scopes:
+        entries = load_rulebook(path)
+        editable = key in ("fleet", "machine") or bool(root)
+        scope_arg = key if key in ("fleet", "machine") else "project"
+        rows = ""
+        by_cat = {}
+        for x in entries:
+            by_cat.setdefault(x.get("category") or "General", []).append(x)
+        for cat, items in by_cat.items():
+            rows += f'<h3 class="t2" style="margin:12px 0 6px">{e(cat)}</h3>'
+            for x in items:
+                applies = ", ".join(parse_applies(x.get("applies", "all")))
+                meta = meta_line(x.get("id", ""), x.get("status", "active"), f"applies={applies}", x.get("by", ""), (x.get("updated") or "")[:10])
+                if editable:
+                    fields = (f'<label class="f"><span class="f-l">Title</span><input name="title" value="{e(x.get("title", ""))}"></label>'
+                              + f'<label class="f"><span class="f-l">Category</span><input name="category" value="{e(x.get("category", "General"))}"></label>'
+                              + f'<label class="f"><span class="f-l">Applies</span><input name="applies" value="{e(applies)}"></label>'
+                              + f'<label class="f wide"><span class="f-l">Body</span><textarea name="body" data-always rows="3">{e(x.get("body", ""))}</textarea></label>')
+                    body = form_html("/rules-edit", fields, {"action": "update", "scope": scope_arg, "project": key if scope_arg == "project" else "", "id": x.get("id", "")})
+                else:
+                    body = f'<p class="t2"><strong>{e(x.get("title", ""))}</strong><br>{e(x.get("body", ""))}</p>'
+                rows += f'<div class="card">{meta}{body}</div>'
+        if editable:
+            fields = ('<label class="f"><span class="f-l">ID</span><input name="id" placeholder="r-short-slug"></label>'
+                      + '<label class="f"><span class="f-l">Title</span><input name="title"></label>'
+                      + '<label class="f"><span class="f-l">Category</span><input name="category" value="General"></label>'
+                      + '<label class="f"><span class="f-l">Applies</span><input name="applies" value="all"></label>'
+                      + '<label class="f wide"><span class="f-l">Body</span><textarea name="body" rows="3"></textarea></label>')
+            rows += f'<div class="card"><div class="card-h">New rule</div>{form_html("/rules-edit", fields, {"action": "add", "scope": scope_arg, "project": key if scope_arg == "project" else ""}, button="Add")}</div>'
+        else:
+            rows += '<p class="none">Read only: this project has no stored root.</p>'
+        out.append(f'<section class="sec"><div class="sec-h"><h2>{e(label)}</h2><span class="n">{len(entries)}</span>'
+                   + (f'<span class="mono sm t3 wrap">{e(root)}</span>' if root else "") + f"</div>{rows}</section>")
+    return "".join(out) + "</main>"
+
+
 def render_rules():
     projects = known_projects()
+    if rules_present():
+        return render_md_rules(projects)
     scopes = [("machine", "Machine", None)]
     for path in sorted(glob.glob(os.path.join(MEMORY, "*.json"))):
         key = os.path.basename(path)[:-5]
@@ -1236,6 +1293,29 @@ def config_action(cmd, args, reason):
     return coordinator(argv)
 
 
+def rules_action(action, scope, project_key_name, rule_id, title, category, body, applies, reason):
+    """Map a Markdown Rules form post to `coordinator.py rules ACTION ...` as user."""
+    if action not in ("add", "update", "retire") or scope not in ("fleet", "machine", "project"):
+        return False, ["bad request"]
+    if not RULE_ID_RE.fullmatch(rule_id or ""):
+        return False, ["Invalid rule id (use lowercase slug like r-short-name)"]
+    argv = ["rules", action, "--scope", scope, "--id", rule_id] + (["--reason", reason] if reason else [])
+    if scope == "project":
+        proj = known_projects().get(project_key_name)
+        if not proj:
+            return False, ["This project has no stored root; its rules are read only"]
+        argv += ["--project-root", proj["root"]]
+    if action != "retire":
+        if not title.strip() or not body.strip() or len(body) > 8000:
+            return False, ["Title and body are required (body max 8000 chars)"]
+        argv += ["--title", title.strip(), "--body", body.strip()]
+        if category.strip():
+            argv += ["--category", category.strip()]
+        if applies.strip():
+            argv += ["--applies", applies.strip()]
+    return coordinator(argv)
+
+
 MEMORY_ID = re.compile(r"^m-[0-9a-f]{1,32}$")
 
 
@@ -1262,6 +1342,29 @@ def memory_action(action, scope, entry_id, text, kind, reason):
     return coordinator(argv)
 
 
+def rules_action(action, scope, project_key_name, rule_id, title, category, body, applies, reason):
+    """Map a Markdown Rules form post to `coordinator.py rules ACTION ...` as user."""
+    if action not in ("add", "update", "retire") or scope not in ("fleet", "machine", "project"):
+        return False, ["bad request"]
+    if not RULE_ID_RE.fullmatch(rule_id or ""):
+        return False, ["Invalid rule id (use lowercase slug like r-short-name)"]
+    argv = ["rules", action, "--scope", scope, "--id", rule_id] + (["--reason", reason] if reason else [])
+    if scope == "project":
+        proj = known_projects().get(project_key_name)
+        if not proj:
+            return False, ["This project has no stored root; its rules are read only"]
+        argv += ["--project-root", proj["root"]]
+    if action != "retire":
+        if not title.strip() or not body.strip() or len(body) > 8000:
+            return False, ["Title and body are required (body max 8000 chars)"]
+        argv += ["--title", title.strip(), "--body", body.strip()]
+        if category.strip():
+            argv += ["--category", category.strip()]
+        if applies.strip():
+            argv += ["--applies", applies.strip()]
+    return coordinator(argv)
+
+
 # ---------------------------------------------------------------- server
 
 version = 0
@@ -1276,6 +1379,8 @@ def inputs():
     paths = [os.path.join(DIR, n) for n in ("leases.json", "roster.json", "ledger.jsonl", "config.json")] + [PRS_STATE]
     paths += glob.glob(os.path.join(DIR, "projects", "*.json")) + glob.glob(os.path.join(DIR, "dashboard", "*-state.json"))
     paths += glob.glob(os.path.join(MEMORY, "*.json"))
+    paths += glob.glob(os.path.join(RULES, "*.md"))
+    paths += glob.glob(os.path.join(RULES, "projects", "*.md"))
     out = []
     for p in paths:
         try:
@@ -1480,7 +1585,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             (self.run_post if path == "/run" else self.restart_post)(req)
             return
-        if path not in ("/queue", "/park", "/dismiss", "/decide", "/config", "/memory", "/handoff"):
+        if path not in ("/queue", "/park", "/dismiss", "/decide", "/config", "/memory", "/rules-edit", "/handoff"):
             self.send_response(404)
             self.end_headers()
             return
@@ -1496,6 +1601,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
             elif path == "/memory":
                 ok, lines = memory_action(str(req.get("action", "")), str(req.get("scope", "")), str(req.get("id") or ""),
                                           str(req.get("text") or ""), str(req.get("kind") or ""), reason)
+            elif path == "/rules-edit":
+                ok, lines = rules_action(str(req.get("action", "")), str(req.get("scope", "")),
+                                         str(req.get("project") or ""), str(req.get("id") or ""),
+                                         str(req.get("title") or ""), str(req.get("category") or ""),
+                                         str(req.get("body") or ""), str(req.get("applies") or ""), reason)
             elif path == "/decide":
                 choice = req.get("choice")
                 ok, lines = decide_action(str(req.get("coord", "")), str(req.get("id", "")),

@@ -122,10 +122,13 @@ project workflow instruction files (`$MACHINE_LEASE_DIR/workflows/`). Read any
 workflow files named in WELCOME before you work; they can add workflow steps
 and custom `<KIND> REQUEST` subtypes (`protocol.md`, "Protocol extensions"). If
 `puppet.py host` reported `unknown`, run `puppet.py host --set <host>` now that
-you are in the roster. You can read memory rules yourself with
-`puppet.py memory list --project-root "$PWD"`; only the coordinator writes
-them. If the user tells you a new project rule, send it as `USER SYNC` so the
-coordinator records it. Begin work covered by your assignment. Follow explicit PAUSE instructions
+you are in the roster. You can read active fleet, machine and project rules
+yourself with `puppet.py rules list --role puppet --project-root "$PWD"` (or
+legacy `puppet.py memory list`); only the coordinator writes them. `puppet.py
+whoami` reports `rulesRev` — if it changed after compaction or a handoff,
+re-read `puppet.py rules list --role puppet --project-root "$PWD"`. If the user
+tells you a new project rule, send it as `USER SYNC` so the coordinator records
+it. Begin work covered by your assignment. Follow explicit PAUSE instructions
 and the agreed merge order for dependent PRs.
 
 The user can also change rules on the dashboard. You then get a `MEMORY ...`

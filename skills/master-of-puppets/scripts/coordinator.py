@@ -441,6 +441,8 @@ from moplib import (
     suggested_minutes, over_limit, undersized, extend_lease, now, lock, unlock, log, note,
     load_roster, save_roster, live, asleep, load, save, budget, order, queue_entry,
     say, deliver, notify, automerge_state, READS, memory_path, workflow_path, add_read_commands, helper_lines, role_lines, pr_refs, gh_http, http_error,
+    RULES, RULE_SCOPES, RULE_ROLES, RULE_ID_RE, rules_path, rules_project_path, rule_timestamp, parse_applies,
+    load_rulebook, write_rulebook, validate_rulebook, rules_present, all_active_rules, rules_revision,
     read_cmd, run, worktree_pids, drain, pool_spec, pool_env, pool_run, pool_info, find_resource, RESOURCE_NAME, parse_prefer, prefer_matches,
     set_state, stop_resource, begin_op, end_op, op_current, op_live, BUSY_STATES, POOL_STUCK_MINUTES, delete_claimed,
     mark_failed, health_run, host_hold, host_held, failed_restart, failed_restart_end, FAIL_DELETE, CLEAN_TIMEOUT, FIND_TIMEOUT, HEALTH_MIN_FREE_GIB, HEALTH_MIN_MEM_GIB,
@@ -2178,6 +2180,287 @@ def memory_cmd(args):
         unlock()
 
 
+# ---------------------------------------------------------------- rules (Markdown rulebooks)
+
+
+def rulebook_title(scope, key, archive=False):
+    base = {"fleet": "Fleet Rules", "machine": "Machine Rules"}.get(scope, f"Project Rules ({key})")
+    return f"{base} (Archive)" if archive else base
+
+
+def merge_rule_lists(active, archived, inc_active, inc_archived):
+    """Merge incoming active + archived rules by id and updated timestamp; tombstones win when newer."""
+    validate_rulebook(inc_active)
+    validate_rulebook(inc_archived)
+    best = {}
+    for bucket, items in (("active", active), ("archived", archived)):
+        for r in items:
+            best[r["id"]] = (bucket, dict(r))
+    changed_active = 0
+    changed_archived = 0
+    for bucket, items in (("active", inc_active), ("archived", inc_archived)):
+        for r in items:
+            rid = r["id"]
+            inc_t = rule_timestamp(r["updated"])
+            cur = best.get(rid)
+            if cur is not None:
+                cur_t = rule_timestamp(cur[1]["updated"])
+                if inc_t <= cur_t:
+                    continue
+            best[rid] = (bucket, dict(r))
+            if bucket == "active":
+                changed_active += 1
+            else:
+                changed_archived += 1
+    new_active = [r for b, r in best.values() if b == "active"]
+    new_archived = [r for b, r in best.values() if b == "archived"]
+    return new_active, new_archived, changed_active, changed_archived
+
+
+def rules_sync_cmd(args):
+    try:
+        if args.rucmd == "import":
+            if args.file:
+                with open(args.file, encoding="utf-8") as f:
+                    payload = json.load(f)
+            else:
+                payload = json.load(sys.stdin)
+        lock()
+        try:
+            if args.rucmd == "export":
+                scope = args.scope or ("all" if args.project_root else "fleet")
+                if scope in ("project", "all") and not args.project_root:
+                    raise ValueError("project rules need --project-root")
+                payload = {"version": 2}
+                scopes = ["fleet"] + (["project"] if scope == "all" else []) if scope in ("fleet", "all") else [scope]
+                if getattr(args, "include_machine", False) and "machine" not in scopes:
+                    scopes.append("machine")
+                for sc in scopes:
+                    p_act, _ = rules_path(sc, args.project_root if sc == "project" else None)
+                    p_arc, _ = rules_path(sc, args.project_root if sc == "project" else None, archive=True)
+                    payload[sc] = load_rulebook(p_act, strict=True)
+                    payload[f"{sc}Archive"] = load_rulebook(p_arc, strict=True)
+                print(json.dumps(payload, indent=2))
+                return 0
+            # import
+            if (not isinstance(payload, dict) or payload.get("version") != 2
+                    or not {"fleet", "machine", "project"}.intersection(payload)):
+                raise ValueError("expected a version 2 rules export")
+            if "project" in payload and not args.project_root:
+                raise ValueError("supply --project-root for project rules import")
+            writes = []
+            tot_act = 0
+            tot_arc = 0
+            for sc in ("fleet", "machine", "project"):
+                if sc not in payload and f"{sc}Archive" not in payload:
+                    continue
+                if sc == "machine" and not getattr(args, "include_machine", False):
+                    continue
+                inc_act = payload.get(sc) or []
+                inc_arc = payload.get(f"{sc}Archive") or []
+                p_act, key = rules_path(sc, args.project_root if sc == "project" else None)
+                p_arc, _ = rules_path(sc, args.project_root if sc == "project" else None, archive=True)
+                cur_act = load_rulebook(p_act)
+                cur_arc = load_rulebook(p_arc)
+                new_act, new_arc, ca, cr = merge_rule_lists(cur_act, cur_arc, inc_act, inc_arc)
+                validate_rulebook(new_act)
+                validate_rulebook(new_arc)
+                if ca or cr:
+                    writes.append((p_act, rulebook_title(sc, key), new_act))
+                    if new_arc:
+                        writes.append((p_arc, rulebook_title(sc, key, archive=True), new_arc))
+                    tot_act += ca
+                    tot_arc += cr
+            for p, title, items in writes:
+                write_rulebook(p, title, items)
+            rev = rules_revision(args.project_root)
+            if tot_act or tot_arc:
+                note(args.by, f"Imported {tot_act} active rules and {tot_arc} archived tombstones (rules-rev {rev})")
+                log(f"rules import active={tot_act} archived={tot_arc} rev={rev} by={args.by}")
+            print(f"Imported {tot_act} active rules, {tot_arc} archived tombstones (rules-rev {rev}).")
+            return 0
+        finally:
+            unlock()
+    except (OSError, ValueError, OverflowError) as exc:
+        print(f"rules {args.rucmd}: {exc}", file=sys.stderr)
+        return 2
+
+
+def rules_migrate_cmd(args):
+    """Convert legacy memory/*.json files into categorized Markdown rulebooks, backing up .json to .json.bak."""
+    try:
+        lock()
+        try:
+            jobs = [(memory_path(), getattr(args, "default_scope", "machine"))]
+            if args.project_root:
+                jobs.append((memory_path(args.project_root), "project"))
+            migrated = 0
+            for (jpath, jname), target_scope in jobs:
+                if not os.path.exists(jpath):
+                    continue
+                entries = (read_json(jpath) or {}).get("entries") or []
+                p_act, key = rules_path(target_scope, args.project_root if target_scope == "project" else None)
+                existing = load_rulebook(p_act)
+                seen = {r["id"] for r in existing}
+                added = 0
+                for e in entries:
+                    rid = e.get("id") or f"r-{uuid.uuid4().hex[:8]}"
+                    if rid in seen:
+                        continue
+                    text = (e.get("text") or "").strip()
+                    if not text:
+                        continue
+                    first = text.splitlines()[0].strip()
+                    title = (first[:77] + "...") if len(first) > 80 else first
+                    existing.append({
+                        "id": rid,
+                        "title": title,
+                        "category": "Migrated",
+                        "status": "active",
+                        "applies": ["all"],
+                        "updated": e.get("updatedAt") or e.get("at") or dt.datetime.now(dt.timezone.utc).isoformat(),
+                        "by": e.get("updatedBy") or e.get("by") or "coordinator",
+                        "body": text,
+                    })
+                    seen.add(rid)
+                    added += 1
+                if not args.dry_run:
+                    write_rulebook(p_act, rulebook_title(target_scope, key), existing)
+                    if not getattr(args, "keep_json", False):
+                        os.replace(jpath, jpath + ".bak")
+                migrated += added
+                print(f"{'would migrate' if args.dry_run else 'migrated'} {added} entries from {jname}.json -> {p_act}")
+            rev = rules_revision(args.project_root) if not args.dry_run else "dry-run"
+            if migrated and not args.dry_run:
+                note(args.by, f"Migrated {migrated} legacy JSON memory entries to Markdown rulebooks (rules-rev {rev})")
+                log(f"rules migrate count={migrated} rev={rev} by={args.by}")
+            print(f"Done ({migrated} entries; rules-rev {rev}).")
+            return 0
+        finally:
+            unlock()
+    except (OSError, ValueError) as exc:
+        print(f"rules migrate: {exc}", file=sys.stderr)
+        return 2
+
+
+def rules_cmd(args):
+    """add, update, supersede, retire on Markdown rulebooks (fleet, machine, project)."""
+    try:
+        p_act, key = rules_path(args.scope, getattr(args, "project_root", None))
+        p_arc, _ = rules_path(args.scope, getattr(args, "project_root", None), archive=True)
+    except ValueError as exc:
+        print(f"rules {args.rucmd}: {exc}", file=sys.stderr)
+        return 2
+    lock()
+    try:
+        active = load_rulebook(p_act)
+        archived = load_rulebook(p_arc)
+        ts = dt.datetime.now(dt.timezone.utc).isoformat()
+        scope_label = args.scope if args.scope != "project" else f"project:{key}"
+        if args.rucmd == "add":
+            if any(r["id"] == args.id for r in active):
+                print(f"rule {args.id} already exists in {scope_label}", file=sys.stderr)
+                return 3
+            rule = {
+                "id": args.id,
+                "title": args.title.strip(),
+                "category": (args.category or "General").strip(),
+                "status": "active",
+                "applies": parse_applies(args.applies),
+                "updated": ts,
+                "by": args.by,
+                "body": args.body.strip(),
+            }
+            active.append(rule)
+            write_rulebook(p_act, rulebook_title(args.scope, key), active)
+            rev = rules_revision(getattr(args, "project_root", None))
+            log(f"rules add {scope_label} {args.id} rev={rev} by={args.by}{reason_field(getattr(args, 'reason', None))}")
+            note(args.by, f"rule [{args.id}] added to {scope_label} (rev {rev}): {rule['title']}")
+            announce(args.by, f"RULES {scope_label} [{args.id}] added (rev {rev}) by {args.by}: {rule['title']}", members=True)
+            print(f"{args.id} (rev {rev})")
+            return 0
+        if args.rucmd == "update":
+            rule = next((r for r in active if r["id"] == args.id), None)
+            if rule is None:
+                print(f"no active rule {args.id} in {scope_label}", file=sys.stderr)
+                return 3
+            if args.title:
+                rule["title"] = args.title.strip()
+            if args.category:
+                rule["category"] = args.category.strip()
+            if args.body:
+                rule["body"] = args.body.strip()
+            if args.applies:
+                rule["applies"] = parse_applies(args.applies)
+            rule["updated"] = ts
+            rule["by"] = args.by
+            write_rulebook(p_act, rulebook_title(args.scope, key), active)
+            rev = rules_revision(getattr(args, "project_root", None))
+            log(f"rules update {scope_label} {args.id} rev={rev} by={args.by}{reason_field(getattr(args, 'reason', None))}")
+            note(args.by, f"rule [{args.id}] updated in {scope_label} (rev {rev}): {rule['title']}")
+            announce(args.by, f"RULES {scope_label} [{args.id}] updated (rev {rev}) by {args.by}: {rule['title']}", members=True)
+            print(f"{args.id} (rev {rev})")
+            return 0
+        if args.rucmd == "supersede":
+            old = next((r for r in active if r["id"] == args.old), None)
+            if old is None:
+                print(f"no active rule {args.old} in {scope_label}", file=sys.stderr)
+                return 3
+            if any(r["id"] == args.new for r in active):
+                print(f"rule {args.new} already exists in {scope_label}", file=sys.stderr)
+                return 3
+            active.remove(old)
+            old_arc = dict(old, status=f"superseded-by:{args.new}", updated=ts, by=args.by)
+            old_arc["superseded-by"] = args.new
+            if args.reason:
+                old_arc["reason"] = args.reason.strip()
+            archived = [r for r in archived if r["id"] != old["id"]] + [old_arc]
+            new_rule = {
+                "id": args.new,
+                "title": args.title.strip(),
+                "category": (args.category or old.get("category") or "General").strip(),
+                "status": "active",
+                "applies": parse_applies(args.applies or old.get("applies", "all")),
+                "updated": ts,
+                "by": args.by,
+                "supersedes": args.old,
+                "body": args.body.strip(),
+            }
+            active.append(new_rule)
+            write_rulebook(p_act, rulebook_title(args.scope, key), active)
+            write_rulebook(p_arc, rulebook_title(args.scope, key, archive=True), archived)
+            rev = rules_revision(getattr(args, "project_root", None))
+            log(f"rules supersede {scope_label} {args.old}->{args.new} rev={rev} by={args.by}{reason_field(args.reason)}")
+            note(args.by, f"rule [{args.old}] superseded by [{args.new}] in {scope_label} (rev {rev}): {new_rule['title']}")
+            announce(args.by, f"RULES {scope_label} [{args.old}] superseded by [{args.new}] (rev {rev}) by {args.by}: {new_rule['title']}", members=True)
+            print(f"{args.new} supersedes {args.old} (rev {rev})")
+            return 0
+        if args.rucmd == "retire":
+            old = next((r for r in active if r["id"] == args.id), None)
+            if old is None:
+                print(f"no active rule {args.id} in {scope_label}", file=sys.stderr)
+                return 3
+            active.remove(old)
+            old_arc = dict(old, status="retired", updated=ts, by=args.by)
+            if args.reason:
+                old_arc["reason"] = args.reason.strip()
+            archived = [r for r in archived if r["id"] != old["id"]] + [old_arc]
+            write_rulebook(p_act, rulebook_title(args.scope, key), active)
+            write_rulebook(p_arc, rulebook_title(args.scope, key, archive=True), archived)
+            rev = rules_revision(getattr(args, "project_root", None))
+            log(f"rules retire {scope_label} {args.id} rev={rev} by={args.by}{reason_field(args.reason)}")
+            note(args.by, f"rule [{args.id}] retired from {scope_label} (rev {rev})" + (f" ({args.reason})" if args.reason else ""))
+            announce(args.by, f"RULES {scope_label} [{args.id}] retired (rev {rev}) by {args.by}", members=True)
+            print(f"retired {args.id} (rev {rev})")
+            return 0
+        return 2
+    except (OSError, ValueError) as exc:
+        print(f"rules {args.rucmd}: {exc}", file=sys.stderr)
+        return 2
+    finally:
+        unlock()
+
+
 # ---------------------------------------------------------------- leases
 
 
@@ -3601,13 +3884,22 @@ def welcome_text(me, name, project_root=None):
             wpath = workflow_path(scope)[0]
             if os.path.exists(wpath):
                 lines.append(f"{label}: {wpath}")
-    rules = []
-    for scope in [None] + ([root] if root else []):
-        entries = (read_json(memory_path(scope)[0]) or {}).get("entries") or []
-        rules += [e["text"] for e in entries if e.get("kind", "rule") == "rule"]
-    if rules:
-        lines.append("Rules from my memory" + ("" if root else " (machine only; give --project-root for project rules)") + ":")
-        lines += [f"- {r}" for r in rules]
+    if rules_present(root):
+        role_filter = "scout" if scout else "puppet"
+        rev = rules_revision(root)
+        lines.append(f"Rules revision: {rev} (re-read `puppet.py rules list --role {role_filter}` if `whoami` reports a newer rulesRev)")
+        md_rules = all_active_rules(role=role_filter, project_root=root)
+        if md_rules:
+            lines.append("Active rules" + ("" if root else " (fleet + machine; give --project-root for project rules)") + ":")
+            lines += [f"- [{r['id']}] ({sc}/{r.get('category', 'General')}) {r['title']}: {r['body']}" for sc, r in md_rules]
+    else:
+        rules = []
+        for scope in [None] + ([root] if root else []):
+            entries = (read_json(memory_path(scope)[0]) or {}).get("entries") or []
+            rules += [e["text"] for e in entries if e.get("kind", "rule") == "rule"]
+        if rules:
+            lines.append("Rules from my memory" + ("" if root else " (machine only; give --project-root for project rules)") + ":")
+            lines += [f"- {r}" for r in rules]
     leases = roster.get("leases") == "on"
     if not scout:
         lines.append(f"Leases are {'on' if leases else 'off'}.")
@@ -5027,9 +5319,64 @@ def main(argv=None):
     m.add_argument("--no-direct", action="store_true", help="to coordinators: the inbox record only")
     me = sub.add_parser("memory")
     mesub = me.add_subparsers(dest="mcmd", required=True)
+    ru = sub.add_parser("rules", help="Markdown rulebooks (fleet, machine, project)")
+    rusub = ru.add_subparsers(dest="rucmd", required=True)
     helpers = sub.add_parser("helper", help="manage on-demand resource routes").add_subparsers(dest="hcmd", required=True)
     roles = sub.add_parser("role", help="manage master and governor routes").add_subparsers(dest="rcmd", required=True)
-    add_read_commands(sub, memory=mesub, helpers=helpers, roles=roles)
+    add_read_commands(sub, memory=mesub, helpers=helpers, roles=roles, rules=rusub)
+    r_add = rusub.add_parser("add", help="add an active rule to a Markdown rulebook")
+    r_add.set_defaults(_self=("by",))
+    r_add.add_argument("--scope", choices=RULE_SCOPES, required=True)
+    r_add.add_argument("--id", required=True, help="stable slug id (e.g. r-pr-template)")
+    r_add.add_argument("--title", required=True)
+    r_add.add_argument("--category", default="General")
+    r_add.add_argument("--body", required=True)
+    r_add.add_argument("--applies", default="all", help="comma-separated roles (default: all)")
+    r_add.add_argument("--project-root")
+    r_add.add_argument("--reason")
+    r_upd = rusub.add_parser("update", help="update an active rule in place")
+    r_upd.set_defaults(_self=("by",))
+    r_upd.add_argument("--scope", choices=RULE_SCOPES, required=True)
+    r_upd.add_argument("--id", required=True)
+    r_upd.add_argument("--title")
+    r_upd.add_argument("--category")
+    r_upd.add_argument("--body")
+    r_upd.add_argument("--applies")
+    r_upd.add_argument("--project-root")
+    r_upd.add_argument("--reason")
+    r_sup = rusub.add_parser("supersede", help="archive an active rule as superseded-by and add its replacement")
+    r_sup.set_defaults(_self=("by",))
+    r_sup.add_argument("--scope", choices=RULE_SCOPES, required=True)
+    r_sup.add_argument("--old", required=True)
+    r_sup.add_argument("--new", required=True)
+    r_sup.add_argument("--title", required=True)
+    r_sup.add_argument("--category")
+    r_sup.add_argument("--body", required=True)
+    r_sup.add_argument("--applies")
+    r_sup.add_argument("--project-root")
+    r_sup.add_argument("--reason")
+    r_ret = rusub.add_parser("retire", help="archive an active rule as retired")
+    r_ret.set_defaults(_self=("by",))
+    r_ret.add_argument("--scope", choices=RULE_SCOPES, required=True)
+    r_ret.add_argument("--id", required=True)
+    r_ret.add_argument("--project-root")
+    r_ret.add_argument("--reason")
+    r_exp = rusub.add_parser("export", help="export fleet/project rules + archive tombstones as JSON v2")
+    r_exp.set_defaults(_self=("by",))
+    r_exp.add_argument("--scope", choices=("fleet", "project", "all"))
+    r_exp.add_argument("--project-root")
+    r_exp.add_argument("--include-machine", action="store_true")
+    r_imp = rusub.add_parser("import", help="merge exported rules + archive tombstones atomically")
+    r_imp.set_defaults(_self=("by",))
+    r_imp.add_argument("--file")
+    r_imp.add_argument("--project-root")
+    r_imp.add_argument("--include-machine", action="store_true")
+    r_mig = rusub.add_parser("migrate", help="convert legacy memory/*.json into Markdown rulebooks")
+    r_mig.set_defaults(_self=("by",))
+    r_mig.add_argument("--project-root")
+    r_mig.add_argument("--default-scope", choices=("fleet", "machine"), default="machine")
+    r_mig.add_argument("--keep-json", action="store_true")
+    r_mig.add_argument("--dry-run", action="store_true")
     for op in ("set", "remove"):
         h = helpers.add_parser(op)
         h.set_defaults(_self=("coordinator",))
@@ -5242,8 +5589,18 @@ def main(argv=None):
         if name and name not in registry():
             p.error(f"unknown lease class {name}; known: {', '.join(class_names())} (add one with config set-class)")
 
-    if args.cmd in READS and (args.cmd != "memory" or args.mcmd == "list") and (args.cmd != "helper" or args.hcmd == "list") and (args.cmd != "role" or args.rcmd == "list"):
+    if (args.cmd in READS
+            and (args.cmd != "memory" or args.mcmd == "list")
+            and (args.cmd != "rules" or args.rucmd in ("list", "rev", "validate"))
+            and (args.cmd != "helper" or args.hcmd == "list")
+            and (args.cmd != "role" or args.rcmd == "list")):
         return read_cmd(args)
+    if args.cmd == "rules":
+        if args.rucmd in ("export", "import"):
+            return rules_sync_cmd(args)
+        if args.rucmd == "migrate":
+            return rules_migrate_cmd(args)
+        return rules_cmd(args)
     if args.cmd == "send":
         return send_cmd(args)
     if args.cmd == "note":

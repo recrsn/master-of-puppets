@@ -31,8 +31,9 @@ Below, `puppet.py` means
    `master`, and registered helpers. On hosts with linked machines, check the
    linked environments list (for example `t3_environment_links`) to discover
    remote coordinators and workstreams.
-2. Read machine and project rules with
-   `puppet.py memory list [--project-root "$PWD"]`.
+2. Read active fleet, machine and project rules with
+   `puppet.py rules list --role governor [--project-root "$PWD"]` (or legacy
+   `puppet.py memory list`).
 3. Confirm each coordinator has your route registered so sessions can discover
    you:
    `coordinator.py role set --role governor --session <your-session-id> [--environment-id <id>] --title "Ops & Governance" --notes "Scheduled fleet health and rebalancing"`.
@@ -73,8 +74,10 @@ Run each pass quietly and systematically:
      or Goal threads that have not sent `LEAVE` or settled, and flag dirty or
      unparked idle worktrees to the owning coordinator.
    - **Rule-compliance drift:** catch missing `DEPLOY REQUEST`s, unverified
-     drafts marked Ready when verification is required, or unquoted approval
-     claims, and route the corrective action to the owning coordinator.
+     drafts marked Ready when verification is required, unquoted approval
+     claims, or standing user directives broadcast in chat without a persisted
+     `[Rule <id>]` in `rules/*.md`, and route the corrective action to the
+     owning coordinator.
 3. **Evaluate workload balance** (use judgement — never be overeager to split):
    - **Overloaded:** sustained load across genuinely distinct subdomains, or a
      standing workstream mixing live P1/P2 alert triage with a deep multi-PR

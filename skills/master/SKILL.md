@@ -27,9 +27,14 @@ Below, `puppet.py` means
    governor, and registered helpers. On hosts with linked machines, check the
    linked environments list (for example `t3_environment_links`) to discover
    remote coordinators, workstreams and helpers.
-2. Read the machine and project rules with
-   `puppet.py memory list [--project-root "$PWD"]`. Follow every hard approval
-   gate and reporting rule recorded there.
+2. Read the active fleet, machine and project rules with
+   `puppet.py rules list --role master [--project-root "$PWD"]` (or legacy
+   `puppet.py memory list`). Follow every hard approval gate and reporting rule
+   recorded there. When the user issues a new standing directive, persist it
+   first via the owning coordinator's Markdown rulebook (`coordinator.py rules
+   add|supersede|retire` in `rules/fleet.md`, `rules/machine.md`, or
+   `rules/projects/<key>.md`) and include `[Rule <id>]` in any broadcast so
+   standing rules never live only in chat context.
 3. Confirm each coordinator has your route registered so escalations reach you:
    `coordinator.py role set --role master --session <your-session-id> [--environment-id <id>] --title "Updates & Decisions" --notes "User-facing approvals and digests"`.
    You are registered as a `role`, never enrolled as a puppet, workstream or

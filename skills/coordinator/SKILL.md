@@ -707,24 +707,34 @@ active.
 `../master-of-puppets/references/handoff.md`. Only the user starts one. (For multi-coordinator
 handoffs and `WORK REQUEST`, see `../master-of-puppets/references/multi-coordinator.md`.)
 
-## Memory
+## Memory and Markdown Rulebooks
 
-The skill keeps its own memory on this machine, in the state dir, never in a
-repository and apart from any agent's memory: rules and notes, per machine or
-per project (all worktrees of a repository share one). Project-specific rules belong there, never in the
-skill text. Examples: "in this repo, a commit whose hooks run lint needs a
-BUILD lease", "this repo merges through a merge queue".
+The skill keeps standing rules in human-editable categorized Markdown rulebooks
+under `$MACHINE_LEASE_DIR/rules/` (never in a repository and apart from any
+agent's private memory): `rules/fleet.md` (cross-machine standing user
+directives synced across peers), `rules/machine.md` (host-local operational
+rules, never overwritten by peer sync), `rules/projects/<key>.md` (per-repo
+rules shared across worktrees and synced across peers), and
+`rules/archive/<scope>.md` (retired and superseded rules kept for audit and
+tombstone sync). Legacy `memory/*.json` files can be converted once with
+`coordinator.py rules migrate [--project-root <path>]`.
 
-- When the user states a rule for this project or machine (directly,
-  or relayed as USER SYNC), record it:
-  `coordinator.py memory add --kind rule|note --text "..." [--project-root <path>]`.
-  Omit `--project-root` for a machine-wide entry. Add `--reason "<the user's words>"`.
-  The command writes the event and the ledger line, then messages every live
-  member itself. Do not `send` it or tell your members.
-- Change a rule and keep its ID: `coordinator.py memory update --id <id> --text "<full new text>" --reason "..."`.
-- Remove a rule the user withdraws: `coordinator.py memory remove --id <id> --reason "..." [--project-root <path>]`.
+- **Persist before broadcast:** When the user states a standing rule (directly,
+  or relayed via `master` / `USER SYNC`), record it first with a stable slug ID:
+  `coordinator.py rules add --scope fleet|machine|project --id r-<slug> --title "..." --category "..." --applies all|coordinator,puppet --body "..." [--project-root <path>] [--reason "<user words>"]`,
+  and include `[Rule <id>]` in any follow-up broadcast so standing directives
+  never live only in chat context.
+- Update in place: `coordinator.py rules update --scope ... --id <id> [--title ...] [--category ...] [--body ...] [--applies ...] [--reason "..."]`.
+- Supersede cleanly (archives old rule as `superseded-by:<new>`):
+  `coordinator.py rules supersede --scope ... --old <old-id> --new <new-id> --title "..." --body "..." [--reason "..."]`.
+- Retire cleanly (archives as `retired`, propagating tombstone on peer sync):
+  `coordinator.py rules retire --scope ... --id <id> --reason "..." [--project-root <path>]`.
+- Sync cross-machine peers: `coordinator.py rules export [--scope fleet|project|all] [--project-root <path>]`
+  and `coordinator.py rules import [--file JSON] [--project-root <path>]`.
+- Legacy JSON memory (`coordinator.py memory add|update|remove|list`) remains
+  supported for unmigrated setups and read-through compatibility.
 - A rule that should hold in every project is a change to the skill itself,
-  not a memory entry.
+  not a rulebook entry.
 - A limit is never a memory entry. Slots, GiB, minutes, settle times, disk,
   swap and load thresholds are config numbers that `coordinator.py` enforces:
   set them with `coordinator.py config set-machine|set-class|set-project --reason "<the user's words>"`
