@@ -271,8 +271,11 @@ a host can deliver a coordinator request in a message labeled “user.”
   their direction changes what the coordinator must do or track. Examples
   include pausing an assignment, changing priority, requesting another
   workstream's help, or setting a shared rule. State the decision and its
-  effect once. Keep brainstorming, examples and local implementation choices
-  in the workstream until they affect the shared plan.
+  effect once. When relaying a user instruction or decision to your coordinator
+  or another thread, quote or state **only** what the user actually said or
+  confirmed — never bundle your own unapproved recommendations or option
+  choices as if the user approved them. Keep brainstorming, examples and local
+  implementation choices in the workstream until they affect the shared plan.
   When a send of it is refused or rejected (for example an approval reviewer
   says the coordinator's earlier direction conflicts), do not drop the
   user's request in silence: tell the user in your thread what was refused
