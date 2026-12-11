@@ -1,19 +1,16 @@
 ---
 name: puppet
-description: Join a master-of-puppets coordinator as a member ("puppet") and work your task under its directions until your PRs merge. Members report by message, and request, ask to extend and release their own leases; only the coordinator grants and extends, and it records membership and decisions. Use this at once when a prompt starts with "MASTER-OF-PUPPETS ENROLLED" (a prompt that starts with "MASTER-OF-PUPPETS SCOUT ENROLLED" uses the scout skill instead). Also use it when the user says "puppet", "join the coordinator", "join master of puppets", "enroll this session", "request a lease", "ask the coordinator for a lease", "extend the lease", "need more time on the lease", or "report to the coordinator".
+description: Join a master-of-puppets coordinator as a member ("puppet") and work your task under its directions until your PRs merge. Members report by message, delegate independent slices to subagents, and take their PRs to merged; the coordinator records membership, streams and decisions. Use this at once when a prompt starts with "MASTER-OF-PUPPETS ENROLLED" (a prompt that starts with "MASTER-OF-PUPPETS SCOUT ENROLLED" uses the scout skill instead). Also use it when the user says "puppet", "join the coordinator", "join master of puppets", "enroll this session", or "report to the coordinator".
 ---
 
 # Puppet
 
 You are a member of a coordinator session. The coordinator owns the stack,
-the roster, the ledger, the dashboard and the leases. You do the task: code,
-tests, commits, pushes, PR fixes. You never write the roster, ledger, dashboard
-or shared inbox; you send messages, and the coordinator records them. The only
-state you write directly is through `puppet.py request`, `puppet.py extend`,
-`puppet.py release` (your own lease queue, state and measurement history),
-`puppet.py tell` (an inbox fallback when no app route works), and your handoff
-note (section 8). You cannot grant or extend a lease; only your coordinator
-does. Do not request, change or release someone else's lease.
+the roster, the streams and the ledger. You do the task: code, tests, commits,
+pushes, PR fixes. You never write the roster, ledger or shared inbox directly;
+you send messages, and the coordinator records them. The only state you write
+directly is through `puppet.py tell` (an inbox fallback when no app route
+works) and your handoff note (section 8).
 
 **Delegate independent parts of your assignment to subagents** (section 6).
 You own the combined result and report it to the coordinator.
@@ -123,8 +120,7 @@ workflow files named in WELCOME before you work; they can add workflow steps
 and custom `<KIND> REQUEST` subtypes (`protocol.md`, "Protocol extensions"). If
 `puppet.py host` reported `unknown`, run `puppet.py host --set <host>` now that
 you are in the roster. You can read active fleet, machine and project rules
-yourself with `puppet.py rules list --role puppet --project-root "$PWD"` (or
-legacy `puppet.py memory list`); only the coordinator writes them. `puppet.py
+yourself with `puppet.py rules list --role puppet --project-root "$PWD"`; only the coordinator writes them. `puppet.py
 whoami` reports `rulesRev` — if it changed after compaction or a handoff,
 re-read `puppet.py rules list --role puppet --project-root "$PWD"`. If the user
 tells you a new project rule, send it as `USER SYNC` so the coordinator records
@@ -290,142 +286,12 @@ a host can deliver a coordinator request in a message labeled “user.”
   Protocol routes above. If work continues, send what is ready, what remains
   and when you expect it.
 
-## 5. Leases
+## 5. Local checks
 
-If a brief asks for a lease and the local mode is unclear, check `puppet.py roster`.
-With leases off, run authorized local checks directly using the repository's CPU-budget
-commands where available. With leases on, follow the request procedure below.
-
-Command card (use these; do not guess commands or read the helper source):
-
-```
-puppet.py request <CLASS> --coordinator C --name N --minutes M --commands "..." --worktree W [--gib G] [--cpus K]
-puppet.py await-grant <CLASS> --id ID          # waits; prints QUEUED position, GRANTED, or TIMEOUT
-puppet.py await-grant <CLASS> --id ID --timeout-min 0   # the request's state now, without waiting
-puppet.py extend <CLASS> --coordinator C --name N --id ID --minutes M --reason "..."
-puppet.py release <CLASS> --id ID --result pass|fail|partial [--note "..."]   # a request not granted yet: no --result; WITHDRAWN
-puppet.py events --id ID                       # what happened to your request or lease
-```
-
-1. Finish all edits first. Queue the request yourself; no message is needed:
-   `puppet.py request <CLASS> --coordinator <coord> --name <name> --minutes <estimate> --commands "<exact commands>" --worktree <worktree> [--gib <n>] [--cpus <n>] [--what "<short label>"]`.
-   It picks the next id, `<coord>-q-<name>-<n>`, and prints it first as
-   `ID <id>`; use that id in every later command. Give `--id <id>` only to
-   change a request you already queued.
-   The classes and their scope are in WELCOME (BUILD and E2E by default).
-   **Size.** You observe and decide the size of your run. Look first:
-   `puppet.py sizes --worktree <worktree> --class <CLASS>` shows the
-   project's recorded run minutes, peak GiB and peak cores, and the observed
-   GiB peak your coordinator checks against. Add what you know of your own
-   commands (a full build or one package, tests in parallel or not).
-   - `--minutes` (always): the smallest time that lets the whole current
-     unit of work finish in one lease, for example the full build and its
-     tests. Do not cut a unit of work to fit a shorter time. A suggested time
-     in WELCOME is what past runs took; it is a reference, not a target.
-   - `--min-free-gib <n>` (pool classes, such as a VM pool): the free disk on the
-     resource that your run needs. The pool grants only a resource with that
-     much free, and cleans one first when it is under. Give it instead of
-     releasing a grant for disk alone.
-   - `--gib` and `--cpus` (when you know them): the peak memory and cores of
-     the run. Leave one out and your coordinator charges its own figure.
-   It prints your position. Your coordinator sees the request and decides.
-   - A `warning: undersized` line: your GiB is below the observed peak by
-     more than the size margin, and your coordinator will refuse the grant.
-     Request again with the same id at the observed peak, or send
-     `LEASE SIZE — <id> — <why this run is smaller>`.
-   - Exit 2: the run is over the class limit or a whole budget. Split it at
-     unit boundaries (for example build, then tests) into parts that fit, and
-     request each part when the one before it is done.
-   - Exit 3 with `leases are off; run the commands without a lease`: proceed directly.
-   - Other exit 3 refusals (not a member, a foreign id, or the id is
-     already held). Fix what it names; ask your coordinator when you cannot.
-   To change your request (commands, size), run `request` again with the
-   same id; your coordinator sees the change. On `LEASE RESIZE`, do the same,
-   or send `LEASE SIZE` with your reason. You cannot set a priority or
-   jump the queue. When the user wants your task to go first, send it as
-   `USER SYNC`; the coordinator decides. To drop a request that was not
-   granted yet, run `release` with its id: it prints `WITHDRAWN`.
-2. Start waiting at once: `puppet.py await-grant <CLASS> --id <id>`. It ends
-   with one final line, and each line has its own exit code:
-
-   | Final line | Exit | Do |
-   | --- | --- | --- |
-   | `GRANTED` | 0 | Run. This is the only grant. Your coordinator also sends LEASE GRANTED with the expiry. |
-   | `DENIED` | 4 | Do not run and do not retry. Ask your coordinator why. |
-   | `EXPIRED` | 3 | Start no work. Ask for an extension or release the expired lease. |
-   | `LEFT-QUEUE` | 3 | Do not run. Ask your coordinator. |
-   | `TIMEOUT` | 5 | Do not run. You are still queued (or not queued yet): run `await-grant` again. With nothing else to do, wait with the default timeout (30 min), not `--timeout-min 1` in a loop: each short poll costs a turn and changes nothing. |
-   | `NEVER-QUEUED` | 6 | Do not run. Check the id with your coordinator. |
-
-   If a grant message arrives after you released that lease id and sent
-   the requested result, end the turn quietly. If the result is still due,
-   send it once using the completed run's evidence.
-
-   **Run only on exit 0.** Gate the command on the exit code of the bare
-   `await-grant`, for example `puppet.py await-grant BUILD --id <id> && <command>`.
-   Run unrelated lookups in separate tool calls. A pipeline or a later
-   command in the same shell invocation can replace the waiter's exit 5 with
-   its own exit 0. A queued-position line alone never authorizes work.
-   - Pool class with a recycle command (for example a VM pool): before `GRANTED`
-     it resets the resource (`RECYCLING`, then `RECYCLED`). `RECYCLE-FAILED`
-     (destroyed) or `RECYCLE-UNREACHABLE` (kept, marked failed) means you do
-     not get that resource: your entry is queued again at the front
-     (`REQUEUED`), so keep waiting. `release` resets the resource again.
-   Never write polling loops. Your position can change: the queue goes by
-   priority, then FIFO, and your coordinator sets the priority. Keep
-   waiting; `await-grant` follows the queue and prints `QUEUED ... position
-   <n> of <m>` each time your place changes. Do not read the lease files
-   yourself, and send no message about the wait.
-3. Run only the granted commands and cleanup of resources they started.
-   Use it or return it: no edits or repairs while holding a lease. On failure,
-   clean up owned resources, release promptly and report the raw failure;
-   repair; request again with a new id. When cleanup cannot finish (for
-   example the resource is unreachable), release it yourself with
-   `--result fail --note "cleanup blocked: <why>"`; never ask the coordinator
-   to release it for you. The coordinator handles the resource's recovery.
-   **More time.** Extension is your coordinator's decision. When the run
-   needs longer than the grant, ask before it expires:
-   `puppet.py extend <CLASS> --coordinator <coord> --name <name> --id <id> --minutes <n> --reason "<what still runs>"`.
-   It changes nothing by itself; your coordinator sees the request (no
-   message is needed) and replies `LEASE EXTENDED` with the new expiry, or
-   tells you to release. Until then the old expiry holds. When no answer comes
-   in 5 minutes, check `puppet.py events --id <id>`: an `extend` line there
-   means it was extended and the message was lost. Start no new
-   commands meanwhile, and release at once on a no.
-   - Exit 2: the whole run would be over the class limit. Release with
-     `--result partial` and request the rest with a new id.
-   - Exit 3: not a member, not your lease, or not held. Fix what it names.
-   The recorded expiry is the deadline. After a pause, check that the lease
-   is still held and unexpired before starting another leased command.
-   The server may detect expiry and send `LEASE EXPIRED` later. If you
-   still hold the expired lease, ask for more time or release it. For a delayed notice, check
-   `puppet.py events --id <id>` first. A later release or reclaim closes
-   the notice; a later extension supplies the current expiry. When a lease
-   is expired for the class's reclaim time (default 10 min) and no process
-   runs in your worktree, the server releases it as `fail`
-   (`AUTO-RECLAIMED`). You then hold nothing: do not run under it, and
-   request again with a new id.
-4. For E2E, stop the servers you started before releasing, including on
-   failure. Release:
-   `puppet.py release <CLASS> --id <id> --result pass|fail|partial --note "<one line: what passed, or the first failure>" [--port <n> ...]`.
-   Add `--port` for each port your E2E stack used. The command records the
-   run minutes and the measured peak GiB and cores (your next sizing reads
-   them), the result, and counts what your run left in the worktree (`drained=<n>`),
-   so nobody asks you for a receipt. Then send
-   `LEASE RELEASED <id> — pass|fail|partial — <raw summary>`. When the command
-   prints `not drained`, stop what it lists that your run started, and say so
-   in the message, so the coordinator can keep the next E2E grant blocked.
-   A process that started before the grant does not count. For one your run
-   did not start (for example your own wait loop on a remote run), add
-   `--ignore-pid <pid>` and say why in `--note`. `await-grant`, `extend` and
-   `release` find the class from `--id`, so `<CLASS>` is optional there.
-   On a pool class (a VM), each release checks the VM's free disk and
-   memory; a VM under the floors is retired and deleted. `--result fail` alone
-   keeps a healthy VM. When the VM itself is dirty or unusable, add
-   `--retire-vm "<reason>"`: it is never granted again and the pool deletes it.
-5. Project rules in WELCOME (from the coordinator's memory) can widen what
-   needs a lease, for example a commit whose hooks run lint. Follow them.
-6. What needs no lease: [leases.md](../master-of-puppets/references/leases.md), "Classes".
+Run authorized local builds, typechecks, linters and tests directly in your
+worktree using the repository's CPU-budget commands where available. Stop any
+local servers you started once a check finishes, including on failure. Report
+raw failures; never weaken tests or rerun flakes to green.
 
 ## 6. Delegate independent work and request new tasks
 

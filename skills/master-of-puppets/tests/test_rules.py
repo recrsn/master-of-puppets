@@ -207,24 +207,6 @@ class MarkdownRulebooksTest(unittest.TestCase):
             pb.main(["rules", "list", "--scope", "fleet", "--json"])
         self.assertEqual(json.loads(buf.getvalue())["rules"], [])
 
-    def test_migrate_legacy_json_and_memory_list_fallback(self):
-        rc, _, _ = self.run_c("memory", "add", "--kind", "rule", "--text", "Legacy machine rule")
-        self.assertEqual(rc, 0)
-        rc, _, _ = self.run_c("memory", "add", "--kind", "rule", "--project-root", self.proj, "--text", "Legacy project rule")
-        self.assertEqual(rc, 0)
-
-        rc, out, _ = self.run_c("rules", "migrate", "--project-root", self.proj)
-        self.assertEqual(rc, 0)
-        self.assertIn("migrated 1 entries", out)
-        # Legacy .json backed up to .json.bak
-        self.assertTrue(os.path.exists(self.m.memory_path()[0] + ".bak"))
-        self.assertFalse(os.path.exists(self.m.memory_path()[0]))
-        # Backwards-compatible memory list reads from Markdown rulebooks
-        rc, m_out, _ = self.run_p("memory", "list", "--project-root", self.proj)
-        self.assertEqual(rc, 0)
-        self.assertIn("Legacy machine rule", m_out)
-        self.assertIn("Legacy project rule", m_out)
-
 
 if __name__ == "__main__":
     unittest.main()

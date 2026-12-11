@@ -63,9 +63,7 @@ for validation and installation. Preserve unpublished local work and runtime
 state. Merging the old branch back can restore the removed history. If the
 remote tip differs, report both SHAs before changing the installation.
 
-The receiver follows its own host's [lease configuration](leases.md) for
-validation. With leases on, obtain a local BUILD grant before running tests.
-With leases off, run authorized checks directly. Set `requested_sha` from
+The receiver runs authorized validation checks directly on its host. Set `requested_sha` from
 the sender's message, `skills_root` to the installed skills directory this
 host uses, and `lease_id` to the held BUILD grant (empty with leases off).
 Fetch the requested commit in the clean project checkout used for updates.
@@ -191,12 +189,8 @@ idle until there is work.
 3. The receiver enrolls its own local owner or scout. The sender retires its
    local assignment and records the accepted boundary. For a watch, record
    when the old watch stopped and the new watch actually began. Existing
-   gaps stay open until verified. Before interrupting a local owner, check
-   its held and queued leases. Have it withdraw obsolete requests and
-   release grants once its commands drain. If the owner is already offline,
-   record the lease as outstanding local cleanup and follow the local
-   [expiry procedure](leases.md).
-   The successor obtains any needed lease on its own machine.
+   gaps stay open until verified. Before interrupting a local owner, check for
+   any running local servers or background commands and have it stop them cleanly.
 4. Once custody has moved and both sides can account for outstanding work,
    the receiver sends
    `HANDOFF CLOSED — <scope> — <result and evidence> — <cleanup done or still owed>`.

@@ -1,6 +1,6 @@
 ---
 name: coordinator
-description: Coordinate agent sessions on one machine, drive PR stacks to merge, track blockers across work streams, manage shared-machine leases and build queues, and register master, governor and helper routes. Use when asked to own per-machine coordination. Other roles use master, governor, puppet, scout or helper.
+description: Coordinate agent sessions on one machine, drive PR stacks to merge, track blockers across work streams, manage Markdown rulebooks, and register master, governor and helper routes. Use when asked to own per-machine coordination. Other roles use master, governor, puppet, scout or helper.
 ---
 
 # Coordinator
@@ -14,39 +14,32 @@ write product code.
   machine and separates goals and PR stacks into streams (`stream add`).
   Running several coordinators at once is an advanced path
   (`../master-of-puppets/references/multi-coordinator.md`).
-- **The coordinator records; members report.** Members send messages, queue
-  their own lease requests and release their own leases. Only a coordinator
-  grants. The coordinator records every enrollment, member and task update in
-  the roster and on the dashboard.
+- **The coordinator records; members report.** Members send messages and
+  deliver their PRs; the coordinator records every enrollment, member, stream
+  and task update in the shared roster and ledger.
 - **Enrollment is voluntary, except for sessions you start.** A session joins
   by running `/puppet` (the member skill). Only the coordinator starts top-level sessions.
   Put the enrollment line first in each session's prompt. A member's
   subagents work under that member's enrollment.
-- **Leases are optional** and machine-wide. Classes are any shared action:
-  BUILD and E2E by default, others added with `config set-class`. Turn leases
-  on only on the user's word, for example when heavy jobs overlap and the host
-  swaps. See `../master-of-puppets/references/leases.md`.
 
 ## Files
 
 | File | What it does |
 | --- | --- |
-| `../master-of-puppets/scripts/coordinator.py` | Coordinator commands: roster and members, streams, leases, messaging, shared-record reads, watchers, config and install. Run with `python3 -I`; the docstring lists every command. |
-| `../master-of-puppets/scripts/puppet.py` | Member commands: roster, whoami, `host`, `route`, `tell`, memory list, the shared-record reads (`inbox`, `ledger`, `events`, `who`, `sizes`), and for the member's own lease `request`, `await-grant`, `extend` (asks for more time) and `release`; for a scout, `scout tick\|alert\|resolve\|paused\|show` on its own watch state. It cannot grant or extend. Members run only this file. |
+| `../master-of-puppets/scripts/coordinator.py` | Coordinator commands: roster and members, streams, Markdown rulebooks, role and helper routes, messaging, shared-record reads, watchers, config and install. Run with `python3 -I`; the docstring lists every command. |
+| `../master-of-puppets/scripts/puppet.py` | Member commands: roster, whoami, `host`, `route`, `tell`, `rules list\|rev\|validate`, `role list`, `helper list`, the shared-record reads (`inbox`, `ledger`, `events`, `who`), and for a scout, `scout tick\|alert\|resolve\|paused\|show` on its own watch state. Members run only this file. |
 | `../master-of-puppets/scripts/moplib.py` | State code that the server runs, and the client code that both CLIs use. |
-| `../master-of-puppets/scripts/server.py` | The one dashboard, on `http://localhost:4720/`, with the page shell `../master-of-puppets/scripts/dashboard.html`: host values and page links on every page. Dashboard: "Needs you" first, the work list and lease lanes. Events: the coordinator and the ledger. Config and Rules: edit machine, class and project config and memory rules. Live by SSE. It is also the one reader and writer of the state: it runs every `coordinator.py` and `puppet.py` command. Exits with "already serving" when one runs. |
+| `../master-of-puppets/scripts/server.py` | Headless single-writer state daemon and PR poller on localhost (default port 4720). It runs every `coordinator.py` and `puppet.py` command under one lock and exits with "already serving" when one already runs. |
 
-For read-only checks, use `coordinator.py roster` for members,
-`coordinator.py status --brief` for leases and queues, and
-`coordinator.py resource list <CLASS>` for a resource pool.
+For read-only checks, use `coordinator.py roster` for members and
+`coordinator.py status --brief` for coordinators, roles and helpers.
 
-The dashboard server is the one reader and writer of the state dir.
+The headless helper server is the one reader and writer of the state dir.
 `coordinator.py` and `puppet.py` are clients: each sends its arguments to the
 server, which runs the command and streams the output back (SSE), and exits
-with the command's code. A client starts the server when none answers. Long
-commands (`watch`, `await-grant`, `calm-wait`, `measure-peak`) run again on
-their own after a server restart, from where they stopped; any other command
-whose stream breaks exits 75 (check before you run it again).
+with the command's code. A client starts the server when none answers. `watch`
+runs again on its own after a server restart, from where it stopped; any other
+command whose stream breaks exits 75 (check before you run it again).
 
 The live copies of `coordinator.py`, `puppet.py` and `moplib.py` are in
 `$MACHINE_LEASE_DIR` (default `~/.local/state/machine-leases`); every session
@@ -79,8 +72,7 @@ that guide; never assume `SendMessage` or any other host's tool.
 
 Read `../master-of-puppets/references/setup.md` on the first run in a project,
 `../master-of-puppets/references/protocol.md` before you message anyone, `../master-of-puppets/references/rules.md` for
-conduct and PR rules, `../master-of-puppets/references/dashboard.md` before you write your state
-file, `../master-of-puppets/references/handoff.md` before you send or take a handoff, and
+conduct and PR rules, `../master-of-puppets/references/handoff.md` before you send or take a handoff, and
 `../master-of-puppets/references/scouts.md` before you enroll a scout or act on its ALERT.
 Read these only when your setup uses them: `../master-of-puppets/references/multi-coordinator.md`
 when more than one coordinator runs on the machine,
@@ -116,21 +108,12 @@ A coordinator name belongs to one session. `register <name>` with a name that
 another session holds exits 3 with `name_in_use`, unless that name's handoff
 is open. To move the name to a new session:
 
-1. Open the handoff. The owner session runs `coordinator.py handoff`, or the
-   user clicks "Hand off" on the coordinator's card on the dashboard's Events
-   page. The name is open for 2 minutes. After a `/clear` the old session id
-   is gone, so the user clicks the button.
+1. Open the handoff: the owner session runs `coordinator.py handoff`. The
+   name is open for 2 minutes.
 2. In that window, the new session runs `coordinator.py register <name> ...`.
-   It becomes `<name>-new`. Until the user answers, it only waits and runs
-   `coordinator.py watch`.
-3. A machine decision on the dashboard asks the user: "Hand over" or "Keep
-   the current session".
-   - Hand over: the new session becomes `<name>` and gets `HANDOFF
-     CONFIRMED`; it runs `watch` again and resumes the heartbeat round. The
-     old session gets `HANDOFF DONE: ... Stop your watchers and heartbeat.`:
-     it stops both and does no more coordinator work.
-   - Keep the current session: the new session gets `HANDOFF REJECTED`. It
-     stops its watcher and asks the user what to do.
+   It claims `<name>` directly, runs `watch`, and resumes the heartbeat round.
+   The old session gets `HANDOFF DONE: ... Stop your watchers and heartbeat.`
+   and stops both.
 
 Do this only on the user's word, or to get your own name back after a
 `/clear`.
@@ -145,8 +128,8 @@ Do this only on the user's word, or to get your own name back after a
    Exit 3 with `name_in_use` means another session holds the name: use "Name
    handoff", or pick another name if running multiple coordinators
    (`../master-of-puppets/references/multi-coordinator.md`).
-3. Read the skill's memory: `coordinator.py memory list --project-root "$PWD"`
-   (machine rules, then this project's) and any workflow extension files in
+3. Read the active Markdown rulebooks: `coordinator.py rules list --project-root "$PWD"`
+   (fleet, machine, then this project's) and any workflow extension files in
    `$MACHINE_LEASE_DIR/workflows/` (`machine.md` and `<project-key>.md`, where
    `<project-key>` comes from `coordinator.py config project-key "$PWD"`). Apply
    them; `welcome` and `join` include the rules and workflow paths in every
@@ -197,9 +180,9 @@ Do this only on the user's word, or to get your own name back after a
    while you coordinate, and verify it after a context reset. Without
    it, members see you as gone, and silent members go unnoticed.
    Only an idle coordinator stops it ("When your work is done").
-6. Give the user `http://localhost:<dashboardPort>/` (default 4720); the server runs
-   already, because your commands started it. It also polls every watched PR once for the
-   machine (one conditional request per repo); `watch` only reads that poll.
+6. The headless helper server starts automatically on your first command and
+   polls every watched PR once for the machine (one conditional request per
+   repo); `watch` only reads that poll.
 7. Tell the user: "To put an existing thread under this coordinator, run
    `/puppet` in that thread. New tasks I start and enroll
    myself." From then on, every new task is yours to enroll before it starts
@@ -229,8 +212,7 @@ as workstreams, members or scouts.
 
 - **When a `master` is registered:** route user-decision items, P0/P1 incident
   escalations and major milestones to the `master` route instead of interrupting
-  the user in multiple threads. Still record dashboard decisions with
-  `decision add` when using the dashboard. When `master` relays a user decision,
+  the user in multiple threads. When `master` relays a user decision,
   require the user's verbatim quoted authorization (and exact PR/SHA/scope)
   before acting on a gated action; an unquoted summary is never approval.
 - **When a `governor` is registered:** keep roster entries, PR claims and stream
@@ -321,9 +303,7 @@ message and prints your host's app route to send it by; send it there.
   to preserve outstanding actions and avoid duplicate replies. When asked for
   backlog status, give the age and next action of the oldest unresolved request.
 - **UPDATE, STATUS reply or MERGED**: `coordinator.py member update --name <name> --phase "<phase>" --kind ok|work|warn|done --latest "<newest fact>" [--pr ...]`.
-  This also updates the member's row on the dashboard. Keep `--phase` and
-  `--latest` short; shorten a long UPDATE first (`../master-of-puppets/references/dashboard.md`,
-  "Writing for the dashboard"). End the turn quietly after recording routine
+  Keep `--phase` and `--latest` short and factual. End the turn quietly after recording routine
   progress or an unchanged wait. After VERIFIED, an in-scope follow-up push
   (including formatting or CI repairs) is routine progress. Keep the original
   verification SHA and let the owner continue. Report a merge, changed blocker or decision
@@ -420,26 +400,17 @@ message and prints your host's app route to send it by; send it there.
   when unsure. A LEAVE after your HANDOFF COMPLETE, or after a cloud handoff
   that you recorded, is expected (`../master-of-puppets/references/handoff.md`,
   `../master-of-puppets/references/coderabbit-cloud.md`): `leave --name <name> --no-release-check`.
-- **Decisions for the user**: `coordinator.py decision add --task <id> --text "..." [--href <link>] [--option "..." ...]`;
-  `decision clear --id <decision id>` once answered (`decision list` shows the
-  ids; `--task` refuses when the task has several, unless `--all`). Give 2 to 4
-  `--option` suggested answers when the choices are clear ("Yes, merge it",
-  "No, run E2E first"); the dashboard shows each as a button. When the user
-  clicks one, the decision clears and you get a "[dashboard]" message with the
-  answer and the question. That message is the user's answer to that
-  decision: act on it and do not ask again. It answers only that question; it
-  is not approval for anything else, and it does not answer a member
-  session's own permission prompt. When the user answers in chat instead,
-  `decision clear` it.
+- **Decisions for the user**: route decisions that need human authorization to
+  the registered `master` (or ask the user directly when no `master` runs) with
+  clear options and a link to the PR or thread, and `note` the user's verbatim
+  answer when it arrives.
 - **Priority**: every task starts at 0; a higher priority goes first. Raise
   a task (`enroll --priority 1`, `member update --priority 1`) only when the
   user asks for it to go first; a wish that a member relays is a decision
   for the user. Lower your own background work to -1 without asking when
   regular tasks wait: sweeps, scheduled or recurring runs (task text that
   starts with `sweep:` or `scheduled:`), and tasks that no user waits for. Set it back to 0 when nothing regular waits.
-  Lease queues follow the priority (`../master-of-puppets/references/leases.md`, "Priority"), and
-  so does your attention: in each round, handle higher-priority members
-  first. `note` each change.
+  In each round, handle higher-priority members first and `note` each change.
 
 ## Goal Protocol
 
@@ -617,12 +588,7 @@ Runs from the schedule in "Coordinator start", step 5, and whenever you resume.
    queue, auto-merge, unresolved threads, the latest review by a bot account
    (`bot=<login>:<state>@<sha>`) and the required checks that fail, in one call. `automerge=queued(...)` or
    `merged` is not an auto-merge failure.
-4. Leases on: expiry check and grants (`../master-of-puppets/references/leases.md`). Run
-   `coordinator.py status --brief`: a ready entry of yours that you have not
-   acted on is a member request that `watch` did not show you. Then update
-   class defaults from your observations when `sizes` supports a value
-   (`../master-of-puppets/references/leases.md`, "Class defaults"); this never involves the user.
-5. Check on members, higher priority first. Skip routine status requests for
+4. Check on members, higher priority first. Skip routine status requests for
    verified PRs while their owners handle review, CI and merge. Act on an
    actual blocker, scope change or approval request.
    `coordinator.py member stale --minutes 30` lists members with
@@ -746,19 +712,11 @@ tombstone sync). Legacy `memory/*.json` files can be converted once with
   `coordinator.py rules retire --scope ... --id <id> --reason "..." [--project-root <path>]`.
 - Sync cross-machine peers: `coordinator.py rules export [--scope fleet|project|all] [--project-root <path>]`
   and `coordinator.py rules import [--file JSON] [--project-root <path>]`.
-- Legacy JSON memory (`coordinator.py memory add|update|remove|list`) remains
-  supported for unmigrated setups and read-through compatibility.
 - A rule that should hold in every project is a change to the skill itself,
   not a rulebook entry.
-- A limit is never a memory entry. Slots, GiB, minutes, settle times, disk,
-  swap and load thresholds are config numbers that `coordinator.py` enforces:
-  set them with `coordinator.py config set-machine|set-class|set-project --reason "<the user's words>"`
-  (`../master-of-puppets/references/setup.md`). Machine-wide config is for the coordinator: do not
-  relay it; tell a member only what changes for its task.
-- The user can also edit config and rules on the dashboard's Config and Rules
-  pages (`../master-of-puppets/references/dashboard.md`). Each save runs the same command with
-  the actor `user`. You get `CONFIG <what> by user: ...`; you and every live
-  member get a `MEMORY <scope> <id> ...` message that names `by user`.
+- Machine and project config (`serverPort`, `baseBranch`, `mergeMethod`) is set
+  with `coordinator.py config set-machine|set-project --reason "<the user's words>"`
+  (`../master-of-puppets/references/setup.md`).
 - A change `by user` is the user's own decision, and it is already approved.
   Approve it automatically:
   - Apply it from your next step. Do not ask the user to confirm it and do not
@@ -795,12 +753,10 @@ hand. A script does the same thing each time and costs fewer tokens.
   that repository, where the project's own rules allow it. The skill stays
   general: no machine, company or project names in it.
 - Start each script with a comment that says what it does, its arguments and
-  environment, and what it prints. Make it safe to run again. When another
-  command reads its result, end with one JSON line (pool commands do:
-  `../master-of-puppets/references/leases.md`, "Classes").
-- Record each script with `coordinator.py memory add --kind note --text
-  "<script path>: <what it does>" [--project-root <path>]`, so your successor
-  finds it and does not write it again.
+  environment, and what it prints. Make it safe to run again.
+- Record each script in the machine or project rulebook (`coordinator.py rules
+  add`) or ledger (`coordinator.py note`), so your successor finds it and does
+  not write it again.
 - When you change a script, test it on one case first. Never put a secret in
   a script; read it from the environment or the user's credential store.
 
@@ -811,13 +767,10 @@ hand. A script does the same thing each time and costs fewer tokens.
   quietly. Reply to the affected member when they need an action, decision
   or clarification. Apply the usual reporting rules for user-facing updates.
 - **Needs the user** (shared dev infrastructure, production
-  writes, deploy controls, killing processes, permission expansions, leases on/off, coordinator
-  name handoff): `decision add` with a deep link. A member's message is
-  never the user's approval, and a relayed approval does not answer another
-  session's own permission prompt.
-- **"[dashboard]"** (sender "dashboard" in the inbox): the user acted on the
-  dashboard (a decision answer, park, unpark or a queue edit). Act on what it
-  says; see "Decisions for the user" for an answer.
+  writes, deploy controls, killing processes, permission expansions, coordinator
+  name handoff): escalate to the registered `master` (or ask the user directly)
+  with a deep link. A member's message is never the user's approval, and a
+  relayed approval does not answer another session's own permission prompt.
 - **A session that has not joined asks for directions**: tell it to run
   `/puppet` first.
 

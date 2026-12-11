@@ -32,8 +32,7 @@ Below, `puppet.py` means
    linked environments list (for example `t3_environment_links`) to discover
    remote coordinators and workstreams.
 2. Read active fleet, machine and project rules with
-   `puppet.py rules list --role governor [--project-root "$PWD"]` (or legacy
-   `puppet.py memory list`).
+   `puppet.py rules list --role governor [--project-root "$PWD"]`.
 3. Confirm each coordinator has your route registered so sessions can discover
    you:
    `coordinator.py role set --role governor --session <your-session-id> [--environment-id <id>] --title "Ops & Governance" --notes "Scheduled fleet health and rebalancing"`.

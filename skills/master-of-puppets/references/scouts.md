@@ -62,7 +62,7 @@ A scout is read only.
   - Re-run CI, or dequeue or re-queue a PR.
   - Chat posts and flag changes.
   - Production writes, or writes to shared state (the ledger included).
-  - Lease requests (`puppet.py request` refuses a scout) and pool resources (VMs).
+  - Heavy local builds, writes, or destructive actions.
   - Starting top-level sessions (an ephemeral or parallel read-only delegated child is allowed; it follows every rule in this section).
   - Acting on a relayed approval.
   - A local code review tool.
@@ -182,7 +182,7 @@ An ACK records that you saw an alert. It does not handle it.
   `coordinator.py who`; when it prints no owner, check the PRs and files
   that the alert implicates. Send the owner the concrete follow-up: what
   failed, the evidence, and what to check or fix. When the fix needs the
-  user's authorization, add a dashboard decision (`decision add`) instead.
+  user's authorization, escalate to the registered `master` (or the user) instead.
   When no owner exists, start a bounded task (SKILL.md, "Members and
   tasks").
 - **Skip the routing only with a disposition in the ACK note:** for

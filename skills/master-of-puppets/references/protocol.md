@@ -22,7 +22,7 @@ Follow the puppet skill.
 Shared PR rules: <state dir>/pr-rules.md (if present).
 Machine workflow instructions: <state dir>/workflows/machine.md (if present).
 Project workflow instructions: <state dir>/workflows/<project-key>.md (if present).
-Project rules from my memory: <output of coordinator.py memory list --project-root <worktree>, rules only>.
+Active rules: <output of coordinator.py rules list --project-root <worktree>>.
 Leases are <on|off>. <If on, the lease addendum follows.>
 ```
 
@@ -42,7 +42,7 @@ observed peak unless you tell me why the run is smaller.
 
 | Message | Coordinator action |
 | --- | --- |
-| `JOIN — <name> — <tool> <session id> — <worktree> — <task> — PRs ... — phase — commands — parent <parent\|none> — <ephemeral\|long-running>` | `coordinator.py join --text "<the line>" [--local <local_ id>]`: member add, the WELCOME saved to a file, and the short message and app route to deliver it. A short JOIN is refused with the missing field named: tell the member. A task marked `scheduled:` or `sweep:` is background work (`references/leases.md`, "Priority") |
+| `JOIN — <name> — <tool> <session id> — <worktree> — <task> — PRs ... — phase — commands — parent <parent\|none> — <ephemeral\|long-running>` | `coordinator.py join --text "<the line>" [--local <local_ id>]`: member add, the WELCOME saved to a file, and the short message and app route to deliver it. A short JOIN is refused with the missing field named: tell the member. A task marked `scheduled:` or `sweep:` is background work (lower priority when regular tasks wait) |
 | `SCOUT JOIN — <name> — <tool> <session id> — <worktree\|none> — <class> — <targets> — <end\|long-running> — tick <n> min — parent <parent\|none>` | `coordinator.py join --text "<the line>" [--local <local_ id>]`: member add --role scout and the scout WELCOME (`references/scouts.md`) |
 | `ALERT — <scout> — P0\|P1\|P2 — <fingerprint> — <line>` | `note` it and run `member update` (counts as a sign of life); act or find the owner; acknowledge with `note --text "ACK <fingerprint> ..."`. P0: to the user at once, quoted (`references/scouts.md`) |
 | `UPDATE — <scout> — <fingerprint> — <change>`, `GAP — <scout> — P1\|P2 — ...`, `DONE — <scout> — ...` | `note` and `member update`; a P1 GAP that blinds members is a host problem to fix or take to the user; after DONE, accept the scout's LEAVE (`leave --no-release-check`) |
@@ -53,10 +53,7 @@ observed peak unless you tell me why the run is smaller.
 | `<KIND> REQUEST — <name> — <summary> — <details>` | A custom workflow request defined in `$MACHINE_LEASE_DIR/workflows/` ("Protocol extensions", below); handle it per the workflow file, or ask the user when it needs approval |
 | `CLOUD TASK — <name> — <taskId> — <url> — <task> — PRs <n>` | `member add --tool <cloud-provider>`, `cloud-<slug>.txt` (`references/coderabbit-cloud.md`, "Record") |
 | `USER SYNC — <one line>` for an explicit relay or user direction affecting shared work | `note`, `member update --latest`. Finish quietly if recording is sufficient. |
-| `REQUEST <CLASS> <id> ...` in `watch` (sent by the member's `puppet.py request`) | check and grant (`references/leases.md`, "Granting") |
-| `LEASE SIZE — <id> — <why this run is smaller than the observed peak>` | your decision: `acquire --accept-size` when the reason fits the commands, else LEASE RESIZE (`references/leases.md`, "Sizing") |
-| `CONFIG <what> by user: ...`, or `MEMORY <scope> <id> ...` naming `by user` (a save on the dashboard's Config or Rules page) | approve it automatically: apply it; never ask, revert or relay it (SKILL.md, "Memory") |
-| `EXTEND <CLASS> <id> <n> min ...` in `watch` (sent by the member's `puppet.py extend`) | your decision: `coordinator.py extend`, or tell it to release (`references/leases.md`, "Extending") |
+
 | `IDLE — <name> — <what wakes it>` (long-running members only) | Reply in the same turn: `coordinator.py idle --name <name> --wake "<what wakes it>"` (checks the idle rules, sets status idle, sends `IDLE ACCEPTED`), or `idle --name <name> --reject --reason "<what is left>"` (sends `IDLE NOT ACCEPTED`). To wake it, send the direction and `member update --name <name> --status active` (or a new `--task`, `--pr` or `--phase`) |
 | `LEAVE — <name>` | Reply in the same turn: `coordinator.py leave --name <name> --validated "<check>"` (checks the done rules, removes the member, sends `LEAVE ACCEPTED`), or `leave --name <name> --reject --reason "<what is left>"` (sends `LEAVE NOT ACCEPTED`) |
 | `HANDOFF REQUEST — <name> — to <coordinator\|any> — PRs <n> — note <path>` | `PAUSE` its PRs, then offer (`references/handoff.md`) |
@@ -198,7 +195,7 @@ in the ledger; member messages need no shared inbox copy.
   `coordinator.py up|unwait --notify`, which records an inbox message from
   `dashboard` to the coordinator (`watch` shows it) and attempts direct
   delivery (Claude inbox socket or `codex queue`). It reports the user's action
-  (`references/leases.md`).
+  directly.
 - Never use GUI automation (pasting into another app's window) as a message
   route.
 - If no supported direct route to a member or its coordinator is available,
@@ -265,7 +262,7 @@ files. Store them as markdown state files in `$MACHINE_LEASE_DIR/workflows/`:
 
 `coordinator.py welcome` and `join` automatically include the path of any
 present machine or project workflow file in WELCOME; coordinators also read
-them at startup alongside `memory list`.
+them at startup alongside `rules list`.
 
 - **Generic request subtype:** `<KIND> REQUEST — <name> — <summary> — <details>`
   is the extensible request pattern. `TASK REQUEST` and `DEPLOY REQUEST` are

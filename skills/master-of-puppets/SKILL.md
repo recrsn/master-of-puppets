@@ -43,7 +43,7 @@ This directory hosts the scripts, references and tests shared by all six role
 skills:
 
 - `scripts/coordinator.py`, `scripts/puppet.py`, `scripts/moplib.py`,
-  `scripts/server.py`, `scripts/dashboard.html`, `scripts/verify_install.py`
-- `references/` (protocol, rules, hosts, leases, dashboard, handoff, scouts,
-  setup, multi-coordinator, remote-coordinators, optional integrations)
+  `scripts/server.py`, `scripts/verify_install.py`
+- `references/` (protocol, rules, hosts, handoff, scouts, setup,
+  multi-coordinator, remote-coordinators, optional integrations)
 - `tests/` (`python3 -B -m unittest discover -s skills/master-of-puppets/tests`)

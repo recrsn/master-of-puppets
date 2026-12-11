@@ -28,8 +28,7 @@ Below, `puppet.py` means
    linked environments list (for example `t3_environment_links`) to discover
    remote coordinators, workstreams and helpers.
 2. Read the active fleet, machine and project rules with
-   `puppet.py rules list --role master [--project-root "$PWD"]` (or legacy
-   `puppet.py memory list`). Follow every hard approval gate and reporting rule
+   `puppet.py rules list --role master [--project-root "$PWD"]`. Follow every hard approval gate and reporting rule
    recorded there. When the user issues a new standing directive, persist it
    first via the owning coordinator's Markdown rulebook (`coordinator.py rules
    add|supersede|retire` in `rules/fleet.md`, `rules/machine.md`, or

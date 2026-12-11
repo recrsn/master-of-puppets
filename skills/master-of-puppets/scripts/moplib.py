@@ -1,10 +1,9 @@
 """Shared state for the master-of-puppets helpers coordinator.py and puppet.py.
 
 Both CLIs import this module. It holds the state paths, JSON I/O, the state lock,
-the event log and ledger, machine and project config, the roster, the lease state
-and memory budget, the drain check, direct message delivery to Claude and Codex
-sessions, and the read-only commands both CLIs offer (roster, whoami, memory list,
-inbox, ledger, events, who, sizes).
+the event log and ledger, machine and project config, the roster, Markdown rulebooks,
+direct message delivery, PR polling, and the read-only commands both CLIs offer
+(roster, whoami, rules, helper, role, inbox, ledger, events, who, route, host).
 
 State lives in $MACHINE_LEASE_DIR (default ~/.local/state/machine-leases), not beside
 these files, so every session that runs any copy shares one state.
@@ -31,7 +30,6 @@ import urllib.request
 import uuid
 
 DIR = os.path.expanduser(os.environ.get("MACHINE_LEASE_DIR") or "~/.local/state/machine-leases")
-STATE = os.path.join(DIR, "leases.json")
 CONFIG = os.path.join(DIR, "config.json")
 PROJECTS = os.path.join(DIR, "projects")
 ROSTER = os.path.join(DIR, "roster.json")
@@ -39,36 +37,13 @@ LEDGER = os.path.join(DIR, "ledger.jsonl")
 LIVE_MINUTES = 40
 TOOLS = ("claude", "codex", "antigravity", "t3")  # t3: another provider in a T3 Code thread, known by the thread id
 SLUG = re.compile(r"^[a-z0-9][a-z0-9-]{1,30}$")
-PEAKS = os.path.join(DIR, "peaks")
 LOG = os.path.join(DIR, "events.log")
 INBOX = os.path.join(DIR, "inbox.jsonl")
 FILES = ("moplib.py", "coordinator.py", "puppet.py")  # the live helpers that install copies
 OBSOLETE = ("lease.py",)  # helpers that earlier versions installed; install removes them
 SOURCE = os.path.join(DIR, "source.json")  # the skill copy that install last copied from
-STALL_MINUTES = 20  # default stallMinutes: how long the head entry may wait for its own coordinator before the auto grant passes over it
-RECLAIM_MINUTES = 10  # default reclaimMinutes (pool classes: 0): grace after expiry before the server releases an idle lease
-CLASS_NAME = re.compile(r"^[A-Z][A-Z0-9_-]{0,23}$")
-DEFAULT_REGISTRY = {
-    "BUILD": {"description": "builds, typecheck, lint/format, tests, codegen", "defaultGiB": 0, "defaultCpus": 0, "maxMinutes": 0, "settle": {}},
-    "E2E": {"description": "local servers/stacks and interacting with them", "defaultGiB": 0, "defaultCpus": 0, "maxMinutes": 0, "settle": {"BUILD": 60}},
-}
-MACHINE_DEFAULTS = {
-    "reserveGiB": 6,
-    "reserveCpus": 2,
-    "sizeMargin": 0.25,
-    "diskFloorGiB": 4,
-    "diskAlarmGiB": 10,
-    "maxSwapouts": 200,
-    "swapIntervalS": 12,
-    "loadPerCore": 2.5,
-    "dashboardPort": 4720,
-    "maxSlots": {},
-}
-PROJECT_DEFAULTS = {"baseBranch": "main", "mergeMethod": "squash", "leasesDefault": "off"}
-SAMPLES_KEPT = 5
-SAMPLES_TRUSTED = 3
-MINUTES_KEPT = 10
-MEMORY = os.path.join(DIR, "memory")
+MACHINE_DEFAULTS = {"serverPort": 4720}
+PROJECT_DEFAULTS = {"baseBranch": "main", "mergeMethod": "squash"}
 RULES = os.path.join(DIR, "rules")
 WORKFLOWS = os.path.join(DIR, "workflows")
 RULE_SCOPES = ("fleet", "machine", "project")
@@ -92,7 +67,7 @@ CLIENT_ENV = ("CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "XD
               "CLAUDE_CODE_ENTRYPOINT", "__CFBundleIdentifier", "CODEX_INTERNAL_ORIGINATOR_OVERRIDE",  # where it runs: detect_host
               "ANTIGRAVITY_SOURCE_METADATA")  # an Antigravity ACP session (T3 Code): session_or_none. Never a T3_ACP_MCP_* value
 PATH_FLAGS = ("--file", "--worktree", "--root", "--path", "--project-root")
-RESUMABLE = ("watch", "await-grant", "calm-wait", "measure-peak")  # rerun after a server restart
+RESUMABLE = ("watch",)  # rerun after a server restart
 SERVER_LOG = os.path.join(DIR, "server.log")
 
 
@@ -255,7 +230,8 @@ def captured():
 
 def server_url(path):
     try:
-        port = int((read_json(CONFIG) or {}).get("dashboardPort") or 4720)
+        cfg = read_json(CONFIG) or {}
+        port = int(cfg.get("serverPort") or cfg.get("dashboardPort") or 4720)
     except (TypeError, ValueError):
         port = 4720
     return f"http://127.0.0.1:{port}{path}"
@@ -452,59 +428,6 @@ def load_machine():
     return cfg
 
 
-def registry(machine=None):
-    """Lease classes: config.json "classes", else the default BUILD and E2E. A stored class
-    takes the default registry's fields it lacks (a custom class: defaultCpus 0)."""
-    machine = machine or load_machine()
-    stored = machine.get("classes") or DEFAULT_REGISTRY
-    return {n: json.loads(json.dumps({"defaultCpus": 0, "stallMinutes": STALL_MINUTES, **DEFAULT_REGISTRY.get(n, {}), **c}))
-            for n, c in stored.items()}
-
-
-def reclaim_minutes(cls, machine=None):
-    """The class's reclaimMinutes: set, else 0 for a pool class (its resource has its own expiry
-    handling, and its run may work on the resource from outside the worktree), else RECLAIM_MINUTES."""
-    spec = registry(machine)[cls]
-    if spec.get("reclaimMinutes") is not None:
-        return spec["reclaimMinutes"]
-    return 0 if spec.get("pool") else RECLAIM_MINUTES
-
-
-def stalled(entry):
-    """True when the auto grant passes over this queue entry: it waited too long for its own coordinator, or
-    (createdShort) a pool resource made for it was under its minFreeGiB, so it waits for one that fits
-    (clear_short) and blocks nobody meanwhile."""
-    return bool((entry.get("stall") or {}).get("stalled")) or entry.get("createdShort") is not None
-
-
-def queue_head(queue):
-    """The entry the next grant goes to: the first ready entry (not on hold) that is not stalled."""
-    return next((q for q in queue if not q.get("hold") and not stalled(q)), None)
-
-
-def blocked_by(queue, entry_id):
-    """The ready entry ahead of entry_id that it must wait for, or None when every ready entry ahead of it is
-    stalled. A stalled entry keeps its place but blocks nobody, and its own coordinator can still take it."""
-    for q in queue:
-        if q.get("hold"):
-            continue
-        if q["id"] == entry_id:
-            return None
-        if not stalled(q):
-            return q
-    return None
-
-
-def class_names(machine=None):
-    return list(registry(machine))
-
-
-def project_class_defaults(cls):
-    reg = registry().get(cls, {})
-    return {"maxMinutes": reg.get("maxMinutes", 0), "minutesMode": "fixed", "peakMode": "learn",
-            "defaultGiB": reg.get("defaultGiB", 0), "defaultCpus": reg.get("defaultCpus", 0)}
-
-
 def project_key(root):
     """Slug of the main checkout plus a short hash, shared by every worktree of a repository."""
     root = os.path.abspath(os.path.expanduser(root))
@@ -521,109 +444,11 @@ def load_project(key, root=None):
     raw = read_json(os.path.join(PROJECTS, f"{key}.json")) or {}
     proj = {**PROJECT_DEFAULTS, "key": key, "root": root, **raw}
     proj["configured"] = bool(raw.get("configured"))
-    stored = proj.get("classes", {})
-    proj["classes"] = {c: {**project_class_defaults(c), "samples": [], "cpuSamples": [], "runMinutes": [], **stored.get(c, {})} for c in class_names()}
     return proj
 
 
 def save_project(proj):
     write_json(os.path.join(PROJECTS, f"{proj['key']}.json"), proj)
-
-
-RESOURCES = {"gib": ("samples", "defaultGiB"), "cpus": ("cpuSamples", "defaultCpus")}
-
-
-def class_peak(proj, cls, kind="gib"):
-    """Expected peak GiB (kind gib) or cores (kind cpus) of a class run. GiB, learn: max of
-    the last 5 samples, the default a floor until 3 exist; fixed: the default. Cores: always
-    the set default (0 = no core charge); core samples only inform the coordinators' vote."""
-    c = proj["classes"][cls] if proj else project_class_defaults(cls)
-    samples_key, default_key = RESOURCES[kind]
-    samples = c.get(samples_key, [])
-    if kind == "cpus" or c.get("peakMode") == "fixed":
-        return c[default_key]
-    if len(samples) >= SAMPLES_TRUSTED:
-        return max(samples)
-    return max([c[default_key], *samples])
-
-
-def observed_peak(proj, cls, kind="gib"):
-    """The coordinator's own observation: max of the last 5 measured samples once 3
-    exist in learn mode; else None (a default is a rule, not an observation)."""
-    c = proj["classes"][cls] if proj else {}
-    samples = c.get(RESOURCES[kind][0], [])
-    if c.get("peakMode") == "fixed" or len(samples) < SAMPLES_TRUSTED:
-        return None
-    return max(samples)
-
-
-def undersized(cls, key, gib, margin):
-    """Refusal text when a requested GiB is below the observed peak of the class in project
-    key by more than margin (a fraction), else None. A request without GiB is not checked:
-    the coordinator charges its own figure. Cores are not checked: observed cores only
-    inform the coordinators' vote on defaultCpus."""
-    proj = load_project(key) if key else None
-    seen = observed_peak(proj, cls)
-    if not (gib and seen and gib < seen * (1 - margin)):
-        return None
-    return (f"undersized {cls}: {gib:g} GiB asked, {seen:g} GiB observed (margin {margin:.0%}); ask for at least "
-            "the observed peak, or tell your coordinator why this run is smaller")
-
-
-def typical_minutes(proj, cls):
-    """Median of recorded run minutes, once 3 exist; else None."""
-    runs = sorted((proj["classes"][cls] if proj else {}).get("runMinutes", []))
-    return runs[len(runs) // 2] if len(runs) >= SAMPLES_TRUSTED else None
-
-
-def suggested_minutes(proj, cls):
-    """learn: p90 of the last 10 runs plus 25%, at least 5, at most the configured maximum (0: no maximum).
-    A reference for members; it never limits a lease or sets its length. fixed (or fewer than 3 runs): None."""
-    c = proj["classes"][cls] if proj else project_class_defaults(cls)
-    runs = sorted(c.get("runMinutes", []))
-    if c.get("minutesMode") != "learn" or len(runs) < SAMPLES_TRUSTED:
-        return None
-    p90 = runs[max(0, -(-9 * len(runs) // 10) - 1)]
-    suggested = int(max(5, -(-p90 * 1.25 // 1)))
-    return min(c["maxMinutes"], suggested) if c["maxMinutes"] else suggested
-
-
-def length_limit(cls, key):
-    """Max lease minutes of class cls in project key: the configured maximum (the registry
-    default without one); 0 means no limit. Learned run times never lower it: runs cannot
-    outlast the limit, so a limit learned from them could only shrink."""
-    proj = load_project(key) if key else None
-    return (proj["classes"][cls] if proj else project_class_defaults(cls))["maxMinutes"]
-
-
-def over_limit(cls, key, minutes):
-    """Refusal text when minutes is over the class limit, else None."""
-    limit = length_limit(cls, key)
-    if limit and minutes > limit:
-        return f"{minutes} min is over the {limit}-min {cls} limit; split the run into parts of at most {limit} min"
-    return None
-
-
-def extension_refusal(held, cls, minutes):
-    """Refusal text when held, expiring minutes from now, would run longer than the class
-    limit, else None."""
-    expires = now() + dt.timedelta(minutes=minutes)
-    total = (expires - dt.datetime.fromisoformat(held["grantedAt"])).total_seconds() / 60
-    limit = length_limit(cls, held.get("project"))
-    if limit and total > limit:
-        return f"the lease would run {total:.0f} min, over the {limit}-min {cls} limit; release it and queue the rest"
-    return None
-
-
-def extend_lease(held, cls, minutes):
-    """Set held's expiry to minutes from now. The caller holds the lock, saves and logs.
-    Returns (exit, text): 0 with the new expiry, 2 when the lease would then run
-    longer than the class limit."""
-    why = extension_refusal(held, cls, minutes)
-    if why:
-        return 2, why
-    held["expiresAt"] = (now() + dt.timedelta(minutes=minutes)).isoformat()
-    return 0, held["expiresAt"]
 
 
 # ---------------------------------------------------------------- state, ledger and roster
@@ -656,18 +481,8 @@ def note(by, text, pr=None):
         f.write(json.dumps(rec) + "\n")
 
 
-def id_owner(lease_id, names):
-    """The coordinator whose name prefixes lease_id ("<coordinator>-q-..."), longest name
-    first, so claude-kb-q-x belongs to claude-kb, not to claude. None when none does."""
-    for n in sorted(names, key=len, reverse=True):
-        if lease_id.startswith(n + "-"):
-            return n
-    return None
-
-
 def load_roster():
     roster = json.load(open(ROSTER)) if os.path.exists(ROSTER) else {}
-    roster.setdefault("leases", "off")
     roster.setdefault("coordinators", {})
     roster.setdefault("members", {})
     roster.setdefault("streams", {})
@@ -715,810 +530,11 @@ def find_session(roster, session_id):
     return None
 
 
-# ---------------------------------------------------------------- lease state and budget
-
-
-def load():
-    state = json.load(open(STATE)) if os.path.exists(STATE) else {}
-    queue = state.setdefault("queue", {})
-    resources = state.setdefault("resources", {})
-    for c in class_names():
-        state.setdefault(c, [])
-        queue.setdefault(c, [])
-        resources.setdefault(c, [])
-    return state
-
-
-def order(queue):
-    """Higher priority first. The sort is stable, so entries of one priority keep their order (FIFO)."""
-    queue.sort(key=lambda q: -q.get("priority", 0))
-
-
-def task_priority(roster, coord, holder):
-    """Priority of the member that a queue entry's holder names (its first word), else 0."""
-    name = holder.partition(" ")[0]
-    m = next((x for x in roster["members"].get(coord, []) if x["name"] == name), None)
-    return (m or {}).get("priority", 0)
-
-
-def queue_entry(state, roster, cls, id, coordinator=None, holder=None, minutes=None, gib=None, cpus=None,
-                commands=None, worktree=None, priority=None, front=False, by=None, changed_by=None,
-                prefer=None, resource=None, min_free=None):
-    """Add queue entry id to class cls, or change the given fields of an existing one, and
-    re-order the queue. The caller holds the lock and saves. changed_by names the
-    coordinator in a priority change's event. Returns (exit, text):
-    0 with the position, 2 when minutes is over the class limit, gib or cpus is over the
-    whole budget, or a new entry lacks coordinator and holder."""
-    queue = state["queue"][cls]
-    existing = next((q for q in queue if q["id"] == id), None)
-    b = budget(state, load_machine())
-    for asked, limit, unit in ((gib, b["limitGiB"], "GiB"), (cpus, b["limitCpus"], "cores")):
-        if asked and asked > limit:
-            return 2, f"{asked:g} {unit} is over the whole {limit:g}-{unit} budget; split the run into smaller parts"
-    if minutes:
-        key = project_key(worktree)[0] if worktree else (existing or {}).get("project")
-        why = over_limit(cls, key, minutes)
-        if why:
-            return 2, why
-    if existing:
-        if minutes:
-            existing["minutes"] = minutes
-        if gib:
-            existing["gib"] = gib
-        if cpus:
-            existing["cpus"] = cpus
-        if holder:
-            existing["holder"] = holder
-        if commands:
-            existing["commands"] = commands
-        if worktree:
-            existing["project"] = project_key(worktree)[0]
-            existing["worktree"] = worktree
-        if prefer:
-            existing["prefer"] = prefer
-        if resource:
-            existing["wantResource"] = resource
-        if min_free:
-            existing["minFreeGiB"] = min_free
-            existing.pop("createdShort", None)  # a new floor: a new resource may meet it
-        if priority is not None and priority != existing.get("priority", 0):
-            existing["priority"] = priority
-            log(f"priority {cls} {id} {priority}" + (f" by={changed_by}" if changed_by else ""))
-            if changed_by and changed_by != existing["coordinator"]:
-                say(changed_by, f"PRIORITY {cls} {id} {priority} by={changed_by}", existing["coordinator"])
-        if by:
-            log(f"request {cls} {existing['coordinator']} {id} changed {existing['holder']} by={by}")
-            say(by, f"REQUEST {cls} {id} changed {existing['holder']}: check it and grant it with acquire when the host and budget allow",
-                existing["coordinator"])
-    else:
-        if not (coordinator and holder):
-            return 2, "a new queue entry needs --holder"
-        if priority is None:
-            priority = task_priority(roster, coordinator, holder)
-        entry = {"coordinator": coordinator, "holder": holder, "id": id, "priority": priority,
-                 "since": now().isoformat()}
-        if minutes:
-            entry["minutes"] = minutes
-        if gib:
-            entry["gib"] = gib
-        if cpus:
-            entry["cpus"] = cpus
-        if commands:
-            entry["commands"] = commands
-        if worktree:
-            entry["project"] = project_key(worktree)[0]
-            entry["worktree"] = worktree
-        if prefer:
-            entry["prefer"] = prefer
-        if resource:
-            entry["wantResource"] = resource
-        if min_free:
-            entry["minFreeGiB"] = min_free
-        if front:
-            entry["priority"] = max([priority] + [q.get("priority", 0) for q in queue])
-            queue.insert(0, entry)
-        else:
-            queue.append(entry)
-        # A member's own request logs "request" and lands in its coordinator's inbox.
-        verb = "request" if by else "wait"
-        log(f"{verb} {cls} {coordinator} {id} {holder}" + (f" priority={entry['priority']}" if entry["priority"] else "")
-            + (f" by={by}" if by else ""))
-        if by:
-            say(by, f"REQUEST {cls} {id} {holder}" + (f" priority {entry['priority']}" if entry["priority"] else "")
-                + ": check it and grant it with acquire when the host and budget allow", coordinator)
-    order(queue)
-    return 0, f"position {[q['id'] for q in queue].index(id) + 1}"
-
-
-def save(state, machine):
-    state["budget"] = budget(state, machine)
-    tmp = STATE + ".tmp"
-    with open(tmp, "w") as f:
-        json.dump(state, f, indent=1)
-    os.replace(tmp, STATE)
-
-
-# ---------------------------------------------------------------- pooled resources
-
-
-RESOURCE_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,79}$")
-
-
-def pool_spec(cls, machine=None):
-    """The pool of a class that leases named resources (a VM, a device, a seat), else None.
-    Fields: create, start, stop, delete, recycle, health, clean, find (shell commands, each optional), max (resources
-    that may exist, 0 = no cap), min (usable resources under which a delete after a failed restart alerts the
-    coordinators, POOL-LOW; 0 = never), and minFreeGiB and minMemGiB (the health floors). A command reads MOP_CLASS, MOP_RESOURCE, MOP_RESOURCE_INFO
-    (JSON), MOP_LEASE_ID and MOP_WORKTREE from its environment. When the request named
-    preferences, it also reads MOP_PREFER (JSON) and MOP_PREFER_<KEY> for each. A create that fails after
-    it made a resource prints the resource's JSON anyway and exits non-zero: the pool keeps it as failed
-    (reason create), and the upkeep deletes it."""
-    return registry(machine).get(cls, {}).get("pool")
-
-
-def parse_prefer(items):
-    """KEY=VALUE strings to a dict; raises ValueError on a malformed item."""
-    prefer = {}
-    for item in items or []:
-        key, sep, value = item.partition("=")
-        if not sep or not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", key) or not value:
-            raise ValueError(f"{item!r} is not KEY=VALUE (key: letters, digits, _; value not empty)")
-        prefer[key] = value
-    return prefer
-
-
-def prefer_matches(info, prefer):
-    return all(str((info or {}).get(k)) == v for k, v in prefer.items())
-
-
-def pool_env(cls, name="", info=None, lease_id=None, worktree=None, prefer=None):
-    env = {**os.environ, "MOP_CLASS": cls, "MOP_RESOURCE": name, "MOP_RESOURCE_INFO": json.dumps(info or {})}
-    if prefer:
-        env["MOP_PREFER"] = json.dumps(prefer)
-        for key, value in prefer.items():
-            env["MOP_PREFER_" + key.upper()] = value
-    for key, value in (("MOP_LEASE_ID", lease_id), ("MOP_WORKTREE", worktree)):
-        if value:
-            env[key] = value
-    return env
-
-
-def pool_run(cmd, env, timeout=3600):
-    """Run a pool command in a shell. Returns (ok, stdout, error text)."""
-    try:
-        p = subprocess.run(cmd, shell=True, env=env, capture_output=True, text=True, timeout=timeout)
-    except (OSError, subprocess.TimeoutExpired) as e:
-        return False, "", str(e)
-    return p.returncode == 0, p.stdout, (p.stderr or p.stdout).strip()[-300:]
-
-
-def pool_info(out):
-    """The JSON object a create command printed (the whole output, else its last JSON line),
-    as (name, info without the name); (None, None) without a valid name."""
-    candidates = [out] + list(reversed(out.strip().splitlines()))
-    for text in candidates:
-        try:
-            data = json.loads(text)
-        except ValueError:
-            continue
-        if isinstance(data, dict) and isinstance(data.get("name"), str) and RESOURCE_NAME.match(data["name"]):
-            return data["name"], {k: v for k, v in data.items() if k != "name"}
-    return None, None
-
-
-POOL_STUCK_MINUTES = 90  # longer than a pool command's one-hour timeout
-BUSY_STATES = ("creating", "assigning", "stopping", "deleting", "recycling", "checking")
-RECYCLE_TIMEOUT = 900  # seconds; a recycle that runs longer counts as unreachable, never as failed
-
-
-HEALTH_TIMEOUT = 180  # seconds; a health check that runs longer counts as unreachable
-CLEAN_TIMEOUT = 600  # seconds; a release cleanup that runs longer is stopped, and the health check runs
-FIND_TIMEOUT = 120  # seconds; for the find command after a create died
-HEALTH_MIN_FREE_GIB, HEALTH_MIN_MEM_GIB = 10, 2  # defaults for a pool's minFreeGiB and minMemGiB
-# Why a resource is failed. The server's pool upkeep deletes a failed resource only for these reasons. Any other
-# reason, or none (a resource failed before reasons existed), is quarantined: kept until a coordinator marks it
-# again. The kept reasons: unreachable (not reset, so its files stay for a check), delete (its delete failed
-# once), dead-<op> (an op whose process died: its remote command may still run).
-FAIL_DELETE = ("create", "start", "health", "retire", "manual")
-
-
-def set_state(res, state):
-    """Change a resource's state and stamp when, for the idle and stuck checks. A state other than failed
-    clears the failure reason."""
-    res["state"], res["since"] = state, now().isoformat()
-    if state != "failed":
-        res.pop("failReason", None)
-        res.pop("failDetail", None)
-
-
-def host_hold(state, cls, reason):
-    """Hold admission of cls for a fault on this Mac (health outcome host), unless a hold is set: no grant runs a
-    health check that cannot pass, and no resource is quarantined for it. A coordinator clears it (admission
-    clear) once the fault is fixed. The caller holds the lock and saves. Returns whether this call set it."""
-    holds = state.setdefault("admission", {})
-    if cls in holds:
-        return False
-    holds[cls] = {"by": "pool", "reason": reason, "at": now().isoformat()}
-    return True
-
-
-def host_held(cls, name, reason, tail):
-    """Log and announce a hold that host_hold set, after the lock is released."""
-    log(f"admission hold {cls} by=pool resource={name} reason={json.dumps(reason)} {tail}")
-    say("pool", f"HOST-FAULT {cls}: {reason}. Admission of {cls} is on hold and no VM was marked; "
-                f"after the fix, run admission clear {cls}")
-
-
-def restart_tried(cls, name, token):
-    """Whether resource name (claimed with token) was already restarted once for a failed env."""
-    lock()
-    try:
-        res = op_current(load(), cls, name, token)
-        return bool(res and res.get("restartedAt"))
-    finally:
-        unlock()
-
-
-def failed_restart(cls, name, info, token):
-    """Health outcome restart: the env failed but the resource's own checks pass. Run the stop command once,
-    without the lock (the caller holds the resource claimed with token); the next grant that picks the stopped
-    resource starts it and checks it again. Returns (stopped, error); stopped is None when it was restarted
-    before or the class has no stop command, so failed_restart_end deletes it."""
-    spec = pool_spec(cls) or {}
-    if not spec.get("stop"):
-        return None, "the class has no stop command"
-    if restart_tried(cls, name, token):
-        return None, "restarted once already"
-    ok, _, err = pool_run(spec["stop"], pool_env(cls, name, info))
-    return ok, err
-
-
-def failed_restart_end(state, cls, res, stopped, detail):
-    """Under the lock, after failed_restart: mark the resource stopped (restartedAt set, out of rotation until a
-    grant starts it), or failed with reason health when it was restarted before or its stop failed (the pool
-    upkeep deletes it). Returns (event, line): the log event and a POOL-LOW line for say when the pool falls
-    under its min, else None."""
-    if stopped:
-        res["restartedAt"] = now().isoformat()
-        end_op(res, "stopped")
-        return "failed-restarted", None
-    res.pop("restartedAt", None)
-    mark_failed(res, "health", detail)
-    floor = (pool_spec(cls) or {}).get("min") or 0
-    usable = sum(r["state"] != "failed" and not r["name"].startswith("pending-") for r in state["resources"][cls])
-    low = (f"POOL-LOW {cls}: {usable} usable of minimum {floor} after {res['name']} was retired for a failed env "
-           f"({detail})") if usable < floor else None
-    return "failed-retired", low
-
-
-def mark_failed(res, reason, detail=""):
-    """End any operation and mark the resource failed for reason: out of rotation, and deleted by the pool
-    upkeep only when reason is in FAIL_DELETE."""
-    end_op(res, "failed")
-    res["failReason"], res["failDetail"] = reason, " ".join(str(detail or "").split())[:200]
-
-
-def begin_op(res, kind, state, lease_id=None):
-    """Claim a resource for one lifecycle step (create, start, stop, delete, assign): it takes
-    the busy state and an op token. The caller holds the lock, saves, and later revalidates the
-    token under the lock before it writes anything. Returns the token."""
-    token = uuid.uuid4().hex
-    res["op"] = {"kind": kind, "token": token, "pid": os.getpid(), "boot": BOOT, "for": lease_id}
-    set_state(res, state)
-    return token
-
-
-def op_current(state, cls, name, token):
-    """The resource called name when its op token is still token, else None: it was reset or
-    removed while the command ran, and the caller must not write to it."""
-    res = find_resource(state, cls, name)
-    return res if res and (res.get("op") or {}).get("token") == token else None
-
-
-def record_health(res, facts):
-    """Keep a healthy check's free disk and memory on the resource (freeGiB, memAvailGiB, checkedAt), so a pick
-    can skip a resource under a request's minFreeGiB without a check, and resource list shows them."""
-    for key in ("freeGiB", "memAvailGiB"):
-        if isinstance((facts or {}).get(key), (int, float)):
-            res[key] = facts[key]
-    res["checkedAt"] = now().isoformat()
-
-
-def clear_short(state, cls, free):
-    """A resource of cls passed its health check with free GiB free on disk: each queued entry that waits
-    for a resource of at least that size (createdShort) is ready again and goes first."""
-    if not isinstance(free, (int, float)):
-        return
-    for q in state["queue"].get(cls, []):
-        if q.get("createdShort") is not None and q.get("minFreeGiB", 0) <= free:
-            q.pop("createdShort")
-
-
-def end_op(res, state):
-    res.pop("op", None)
-    res.pop("for", None)
-    set_state(res, state)
-
-
-def op_live(op):
-    """Whether the process that began op still runs it: the server keeps its pid across a restart (exec), so its boot must match too."""
-    pid = op.get("pid")
-    return bool(pid) and pid_alive(pid) and (pid != os.getpid() or op.get("boot") == BOOT)
-
-
-def pid_alive(pid):
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except OSError:
-        return True
-    return True
-
-
-def find_resource(state, cls, name):
-    return next((r for r in state["resources"][cls] if r["name"] == name), None)
-
-
-def stop_resource(cls, name):
-    """Stop an unheld running resource when its class has a stop command. It claims the
-    resource (op stop), runs the command without the lock, then marks it stopped, or free again
-    when the stop failed. Returns True when it ran. A resource that is held, busy or not free is
-    left alone."""
-    spec = pool_spec(cls) or {}
-    if not spec.get("stop"):
-        return False
-    lock()
-    try:
-        state, machine = load(), load_machine()
-        res = find_resource(state, cls, name)
-        if (res is None or res["state"] != "free" or res.get("op")
-                or any(h.get("resource") == name for h in state[cls])):
-            return False
-        token, info = begin_op(res, "stop", "stopping"), res.get("info")
-        save(state, machine)
-    finally:
-        unlock()
-    ok, _, err = pool_run(spec["stop"], pool_env(cls, name, info))
-    lock()
-    try:
-        state, machine = load(), load_machine()
-        res = op_current(state, cls, name, token)
-        if res:
-            end_op(res, "stopped" if ok else "free")
-            save(state, machine)
-        log(f"resource {'stopped' if ok else 'stop-failed'} {cls} {name}" + ("" if ok else f" error={json.dumps(err)}")
-            + ("" if res else " (reset while it ran)"))
-    finally:
-        unlock()
-    return True
-
-
-def json_tail(out):
-    """The last line of a command's output that is a JSON object, else {}."""
-    for line in reversed((out or "").strip().splitlines()):
-        try:
-            data = json.loads(line)
-        except ValueError:
-            continue
-        if isinstance(data, dict):
-            return data
-    return {}
-
-
-def recycle_run(cls, name, info, lease_id=None, worktree=None):
-    """Run the class's recycle command on resource name, without the lock. The command resets the resource
-    and checks it, then prints one JSON line: {"freeGiB": N} with exit 0 when it is clean, or
-    {"failed": "<reason>"} with a non-zero exit when it reached the resource and the reset or the check failed.
-    Returns (outcome, detail): recycled (the JSON line, a dict: freeGiB and any facts for the holder), failed (the reason; the caller destroys the
-    resource), unreachable (any other failure, such as a missing ssh key or a network fault: the resource is
-    kept, never destroyed for it) or none (the class has no recycle command)."""
-    spec = pool_spec(cls) or {}
-    if not spec.get("recycle"):
-        return "none", None
-    ok, out, err = pool_run(spec["recycle"], pool_env(cls, name, info, lease_id, worktree), RECYCLE_TIMEOUT)
-    tail = json_tail(out)
-    if ok:
-        return "recycled", tail
-    if tail.get("failed"):
-        return "failed", str(tail["failed"])
-    return "unreachable", err or "no output"
-
-
-def health_run(cls, name, info, lease_id=None, worktree=None):
-    """Run the class's health command on resource name, without the lock, before a grant. The command prints
-    one JSON line with exit 0: {"freeGiB": N, "memAvailGiB": M, ...}, or {"failed": "<reason>"} with a non-zero
-    exit when it reached the resource and found it broken, {"stopped": "<reason>"} when the resource is stopped
-    (start it, do not delete it), or {"hostError": "<reason>"} when this Mac cannot check any resource (for
-    example expired credentials), or {"restart": "<reason>"} when its env failed but its own checks pass.
-    Returns (outcome, detail): ok (the JSON line, a dict), failed (the reason: a failed check, or free disk or
-    memory under the pool's minFreeGiB or minMemGiB), stopped, host, restart (failed_restart), unreachable
-    (any other failure) or none (the class has no health command)."""
-    spec = pool_spec(cls) or {}
-    if not spec.get("health"):
-        return "none", None
-    ok, out, err = pool_run(spec["health"], pool_env(cls, name, info, lease_id, worktree), HEALTH_TIMEOUT)
-    tail = json_tail(out)
-    if not ok:
-        for key, outcome in (("hostError", "host"), ("stopped", "stopped"), ("restart", "restart"), ("failed", "failed")):
-            if tail.get(key):
-                return outcome, str(tail[key])
-        return "unreachable", err or "no output"
-    for key, floor, what in (("freeGiB", spec.get("minFreeGiB", HEALTH_MIN_FREE_GIB), "disk on /"),
-                             ("memAvailGiB", spec.get("minMemGiB", HEALTH_MIN_MEM_GIB), "memory")):
-        value = tail.get(key)
-        if not isinstance(value, (int, float)):
-            return "failed", f"health printed no {key}"
-        if value < floor:
-            return "failed", f"only {value:g} GiB {what} free, under {floor:g} GiB"
-    return "ok", tail
-
-
-def delete_claimed(cls, name, token, info):
-    """Delete a resource this caller claimed (begin_op delete, saved), without the lock held: run the class's
-    delete command, then remove the resource from the pool, or mark it failed (reason delete, so the pool
-    upkeep does not try again every minute) when delete failed or the class has none. Returns (outcome,
-    error): deleted, failed, or reset (it was reset or removed while delete ran; nothing is written)."""
-    spec = pool_spec(cls) or {}
-    ok, err = False, "the class has no delete command"
-    if spec.get("delete"):
-        ok, _, err = pool_run(spec["delete"], pool_env(cls, name, info))
-    lock()
-    try:
-        state, machine = load(), load_machine()
-        res = op_current(state, cls, name, token)
-        if res is None:
-            return "reset", err
-        if ok:
-            state["resources"][cls].remove(res)
-        else:
-            mark_failed(res, "delete", err)
-        save(state, machine)
-        return ("deleted" if ok else "failed"), err
-    finally:
-        unlock()
-
-
-def destroy_recycled(cls, name, token, info, reason, lease_id, coordinator):
-    """Destroy a resource whose recycle failed (claimed with op delete, saved), log it and tell the lease's
-    coordinator. Returns a line for the member."""
-    tail = f"for={lease_id} coordinator={coordinator}"
-    outcome, err = delete_claimed(cls, name, token, info)
-    if outcome == "deleted":
-        log(f"resource destroyed {cls} {name} reason={json.dumps(reason)} {tail}")
-        say("pool", f"RECYCLE-DESTROYED {cls} {name} for {lease_id}: {reason}; deleted and removed from the pool", coordinator)
-        return f"destroyed {name}: {reason}; removed from the {cls} pool"
-    log(f"resource destroy-failed {cls} {name} reason={json.dumps(reason)} error={json.dumps(err)} {tail}")
-    say("pool", f"RECYCLE-DESTROY-FAILED {cls} {name} for {lease_id}: recycle failed ({reason}), delete failed ({err}); "
-                f"it is marked failed: check it, then resource remove {cls} --name {name} --delete", coordinator)
-    return f"recycle of {name} failed ({reason}) and delete " + (
-        f"failed ({err}); marked failed, ask your coordinator" if outcome == "failed" else "ran while it was reset; ask your coordinator")
-
-
-def recycle_note(cls, name, outcome, detail, tail):
-    """Log a recycle that kept the resource (recycled or unreachable). Returns a line for the member."""
-    if outcome == "none":
-        return f"{name} not recycled: {cls} has no recycle command"
-    if outcome == "recycled":
-        free, saved = (detail or {}).get("freeGiB"), (detail or {}).get("savedRef")
-        log(f"resource recycled {cls} {name}" + (f" free={free} GiB" if free is not None else "")
-            + (f" saved={saved} paths={(detail or {}).get('savedDirty')}" if saved else "") + f" {tail}")
-        return f"recycled {name}" + (f": {free} GiB free" if free is not None else "") + (
-            f"; the {(detail or {}).get('savedDirty')} changed paths found there are saved on it as {saved}" if saved else "")
-    log(f"resource recycle-unreachable {cls} {name} kept error={json.dumps(detail)} {tail}")
-    return f"could not reach {name} to recycle it ({detail}); kept unrecycled: check your ssh key (ssh-add)"
-
-
-def recycle_released(cls, name, token, info, lease_id, coordinator, worktree=None):
-    """After a release, recycle the resource this caller claimed (begin_op recycle, saved), without the lock
-    held. A clean or unreachable recycle frees it; a failed one destroys it (delete, then out of the pool).
-    Logs the outcome and returns a line for the member."""
-    tail = f"for={lease_id} coordinator={coordinator}"
-    outcome, detail = recycle_run(cls, name, info, lease_id, worktree)
-    lock()
-    try:
-        state, machine = load(), load_machine()
-        res = op_current(state, cls, name, token)
-        if res is None:
-            log(f"resource recycle-reset {cls} {name} {tail}")
-            return f"{name} was reset while it was recycled; ask your coordinator"
-        if outcome == "failed":
-            token, info = begin_op(res, "delete", "deleting", lease_id), res.get("info")
-        else:
-            end_op(res, "free")  # also stamps the idle clock for the server's pool upkeep
-        save(state, machine)
-    finally:
-        unlock()
-    if outcome == "failed":
-        return destroy_recycled(cls, name, token, info, detail, lease_id, coordinator)
-    return recycle_note(cls, name, outcome, detail, tail)
-
-
-def clean_run(cls, name, info, lease_id=None, worktree=None):
-    """Run the class's clean command on resource name, without the lock: best effort, at most CLEAN_TIMEOUT.
-    The command frees disk and prints one JSON line, {"freeBeforeGiB": B, "freeAfterGiB": A, ...}.
-    Returns (ok, detail): the JSON line (a dict), else the error text. None without a clean command."""
-    spec = pool_spec(cls) or {}
-    if not spec.get("clean"):
-        return None
-    ok, out, err = pool_run(spec["clean"], pool_env(cls, name, info, lease_id, worktree), CLEAN_TIMEOUT)
-    tail = json_tail(out)
-    return (True, tail) if ok else (False, tail.get("failed") or err or "no output")
-
-
-def health_released(cls, name, token, info, lease_id, coordinator, worktree=None):
-    """After a release, run the class's clean command (best effort), then its health command, on the resource
-    this caller claimed (begin_op health, state checking, saved), without the lock held. Healthy: free again. Failed (under the pool's floors, or a
-    failed check): marked failed with reason health, and the server's pool upkeep deletes it. Stopped: marked
-    stopped, and the next grant starts it. Host (this Mac cannot check it): free again, and the class's
-    admission is held (host_hold). Unreachable: marked failed with reason unreachable, kept. Logs the outcome
-    and returns a line for the member."""
-    tail = f"for={lease_id} coordinator={coordinator}"
-    cleaned, freed = clean_run(cls, name, info, lease_id, worktree) or (None, None), ""
-    if cleaned[0]:
-        before, after = cleaned[1].get("freeBeforeGiB"), cleaned[1].get("freeAfterGiB")
-        freed = f"; cleaned {before} -> {after} GiB free"
-        log(f"resource cleaned {cls} {name} before={before} GiB after={after} GiB detail={json.dumps(cleaned[1])} {tail}")
-    elif cleaned[0] is False:  # best effort: the health check below decides
-        freed = "; its cleanup failed"
-        log(f"resource clean-failed {cls} {name} error={json.dumps(cleaned[1])} {tail}")
-    outcome, detail = health_run(cls, name, info, lease_id, worktree)
-    stopped, stop_err = failed_restart(cls, name, info, token) if outcome == "restart" else (None, None)
-    lock()
-    try:
-        state, machine = load(), load_machine()
-        res = op_current(state, cls, name, token)
-        if res is None:
-            log(f"resource health-reset {cls} {name} {tail}")
-            return f"{name} was reset while its health was checked; ask your coordinator"
-        held, event, low = False, None, None
-        if outcome == "restart":
-            event, low = failed_restart_end(state, cls, res, stopped, detail if stopped is not False else f"{detail}; stop failed: {stop_err}")
-        elif outcome in ("ok", "none", "host"):
-            if outcome != "host":
-                res.pop("restartedAt", None)
-            if outcome == "ok":
-                record_health(res, detail)
-                clear_short(state, cls, res.get("freeGiB"))
-            end_op(res, "free")  # also stamps the idle clock for the server's pool upkeep
-            held = outcome == "host" and host_hold(state, cls, detail)
-        elif outcome == "stopped":
-            end_op(res, "stopped")
-        else:
-            mark_failed(res, "unreachable" if outcome == "unreachable" else "health", detail)
-        save(state, machine)
-    finally:
-        unlock()
-    if outcome in ("ok", "none"):
-        facts = detail or {}
-        log(f"resource healthy {cls} {name} free={facts.get('freeGiB')} GiB mem={facts.get('memAvailGiB')} GiB {tail}")
-        return f"{name} is healthy ({facts.get('freeGiB')} GiB disk, {facts.get('memAvailGiB')} GiB memory free{freed}); back in the pool"
-    if event:
-        log(f"resource {event} {cls} {name} detail={json.dumps(detail)}" + (f" stop={json.dumps(stop_err)}" if stopped is not True and stop_err else "") + f" {tail}")
-        if low:
-            say("pool", low)
-        if event == "failed-restarted":
-            return f"{name}'s env failed but the VM checks pass ({detail}); stopped for a restart, and the next grant starts it"
-        return f"{name}'s env failed again after a restart ({detail}); retired, and the pool deletes it"
-    if outcome == "host":
-        log(f"resource health-host {cls} {name} kept free detail={json.dumps(detail)} {tail}")
-        if held:
-            host_held(cls, name, detail, tail)
-        return f"{name} was not checked: {detail}; it stays in the pool, and {cls} admission is on hold"
-    if outcome == "stopped":
-        log(f"resource health-stopped {cls} {name} detail={json.dumps(detail)} {tail}")
-        return f"{name} is stopped ({detail}); kept, and the next grant starts it"
-    log(f"resource failed {cls} {name} reason={outcome} detail={json.dumps(detail)} {tail}")
-    if outcome == "unreachable":
-        say("pool", f"HEALTH-UNREACHABLE {cls} {name} for {lease_id}: {detail}; marked failed and kept "
-                    f"(check ssh from the server, then resource mark {cls} --name {name} --state free)", coordinator)
-        return f"could not reach {name} to check it ({detail}); marked failed and kept"
-    return f"{name} failed its health check ({detail}{freed}); retired, and the pool deletes it"
-
-
-def proc_text(name):
-    """Read one Linux procfs file. A restricted or absent file has no sample."""
-    try:
-        with open("/proc/" + name) as f:
-            return f.read()
-    except OSError:
-        return ""
-
-
-def swapouts():
-    if sys.platform.startswith("linux"):
-        match = re.search(r"^pswpout\s+(\d+)$", proc_text("vmstat"), re.M)
-    else:
-        match = re.search(r"Swapouts:\s+(\d+)", run(["vm_stat"]))
-    return int(match[1]) if match else None
-
-
-def linux_memory_kib():
-    return {key: int(value) for key, value in
-            re.findall(r"^(\w+):\s+(\d+) kB$", proc_text("meminfo"), re.M)}
-
-
-def memory_free_pct():
-    if sys.platform.startswith("linux"):
-        mem = linux_memory_kib()
-        if mem.get("MemTotal") and "MemAvailable" in mem:
-            return round(100 * mem["MemAvailable"] / mem["MemTotal"])
-        return None
-    match = re.search(r"(\d+)%", run(["memory_pressure", "-Q"]))
-    return int(match[1]) if match else None
-
-
-def total_gib():
-    if sys.platform == "darwin":
-        out = run(["sysctl", "-n", "hw.memsize"]).strip()
-        if out.isdigit():
-            return int(out) / 2**30
-    return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
-
-
-def known_projects():
-    try:
-        names = sorted(n[:-5] for n in os.listdir(PROJECTS) if n.endswith(".json"))
-    except OSError:
-        names = []
-    return [load_project(n) for n in names]
-
-
-def fleet_peak(cls, kind="gib"):
-    """Largest class peak over known projects, for the capacity display."""
-    peaks = [class_peak(p, cls, kind) for p in known_projects()]
-    return max(peaks) if peaks else project_class_defaults(cls)[RESOURCES[kind][1]]
-
-
-def budget(state, machine):
-    """Memory and core budgets, plus per-class capacity = holders + how many more of that
-    class fit both budgets now."""
-    total, cores = total_gib(), os.cpu_count() or 1
-    limit, cpu_limit = total - machine["reserveGiB"], cores - machine["reserveCpus"]
-    names = class_names(machine)
-    peaks = {c: fleet_peak(c) for c in names}
-    cpu_peaks = {c: fleet_peak(c, "cpus") for c in names}
-    held = sum(h["gib"] for c in names for h in state[c])
-    held_cpus = sum(h["cpus"] for c in names for h in state[c])
-    free, free_cpus = limit - held, cpu_limit - held_cpus
-    capacity = {}
-    for c in names:
-        cap = machine["maxSlots"].get(c)
-        fits = [int(f // p) for f, p in ((free, peaks[c]), (free_cpus, cpu_peaks[c])) if p > 0]
-        if fits:
-            n = len(state[c]) + max(0, min(fits))
-            capacity[c] = min(n, cap) if cap else n
-        else:
-            capacity[c] = cap  # None: uses neither budget and uncapped
-    return {
-        "totalGiB": round(total, 1),
-        "reserveGiB": machine["reserveGiB"],
-        "limitGiB": round(limit, 1),
-        "heldGiB": round(held, 1),
-        "freeGiB": round(free, 1),
-        "peakGiB": peaks,
-        "totalCpus": cores,
-        "reserveCpus": machine["reserveCpus"],
-        "limitCpus": cpu_limit,
-        "heldCpus": round(held_cpus, 1),
-        "freeCpus": round(free_cpus, 1),
-        "peakCpus": cpu_peaks,
-        "capacity": capacity,
-    }
-
-
-# ---------------------------------------------------------------- processes and drain
-
-
-SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "login"}
-AGENTS = {"claude", "codex", "disclaimer"}  # session programs; disclaimer is the Claude app's launcher
-
-
 def run(cmd):
     try:
         return subprocess.run(cmd, capture_output=True, text=True, timeout=20).stdout
     except (OSError, subprocess.TimeoutExpired):
         return ""
-
-
-def worktree_pids(tree):
-    tree = os.path.realpath(tree)
-    pids, pid = set(), None
-    for line in run(["lsof", "-nP", "-d", "cwd", "-Fpn"]).splitlines():
-        if line.startswith("p"):
-            pid = line[1:]
-        elif line.startswith("n") and pid:
-            path = line[1:]
-            if path == tree or path.startswith(tree + "/"):
-                pids.add(pid)
-    return sorted(pids, key=int)
-
-
-def session_pids():
-    """Processes that belong to agent sessions, not to a run: this process (in the server: the
-    calling client) and its ancestors, its own process group (the pipeline of the command that runs it; each
-    agent shell command gets its own group), agent programs (claude, codex), every process that an agent
-    program started with no shell between them (MCP servers and helpers, also through a launcher such as
-    uv or npx), and every bare shell. A run always starts through a shell (an agent's shell command), so a
-    shell's child or deeper still counts, and so does a loop that a member left running."""
-    procs, group = {}, cenv("MOP_CLIENT_PGID") or str(os.getpgid(0))
-    for line in run(["ps", "-axo", "pid=,ppid=,pgid=,comm="]).splitlines():
-        f = line.split(None, 3)
-        if len(f) == 4:
-            procs[f[0]] = (f[1], f[2], os.path.basename(f[3]).lstrip("-"))
-    skip, pid = set(), cenv("MOP_CLIENT_PID") or str(os.getpid())
-    while pid in procs and pid not in skip:
-        skip.add(pid)
-        pid = procs[pid][0]
-    def agent_started(pid):  # an agent program is an ancestor, with no shell on the way
-        seen = set()
-        while pid in procs and pid not in seen:
-            seen.add(pid)
-            ppid = procs[pid][0]
-            parent = procs.get(ppid, ("", "", ""))[2]
-            if parent in AGENTS:
-                return True
-            if parent in SHELLS or not parent:
-                return False
-            pid = ppid
-        return False
-    for pid, (ppid, pgid, comm) in procs.items():
-        if pgid == group or comm in AGENTS or comm in SHELLS or (comm not in SHELLS and agent_started(pid)):
-            skip.add(pid)
-    return skip
-
-
-def elapsed_s(text):
-    """Seconds from ps etime ([[dd-]hh:]mm:ss), or None."""
-    try:
-        days, _, rest = text.strip().rpartition("-")
-        parts = [int(x) for x in rest.split(":")]
-        while len(parts) < 3:
-            parts.insert(0, 0)
-        return int(days or 0) * 86400 + parts[0] * 3600 + parts[1] * 60 + parts[2]
-    except ValueError:
-        return None
-
-
-def helper_command(cmd):
-    """True when the command line runs one of these helpers (puppet.py, coordinator.py, server.py, from the
-    state dir or a skill copy): a member's await-grant or request, measure-peak, the server. A helper is
-    never part of a run, so drain does not count it."""
-    for arg in cmd.split():
-        if os.path.basename(arg) in FILES + ("server.py",) and os.path.isfile(os.path.join(os.path.dirname(arg), "moplib.py")):
-            return True
-    return False
-
-
-def drain(worktree, ports=(), patterns=(), since=None, ignore=()):
-    """What a run left behind: processes working in the worktree (except session
-    processes and helper_command processes), listeners on the given ports, processes matching each pattern.
-    since (a datetime, the grant): a worktree process that started before it is not the run's.
-    ignore: pids the member names as not the run's. Returns a list of report lines, one per
-    process left. It only reports; it never kills."""
-    lines, skip = [], session_pids() | {str(p) for p in ignore}
-    for pid in worktree_pids(worktree):
-        if pid in skip:
-            continue
-        if since is not None:
-            age = elapsed_s(run(["ps", "-o", "etime=", "-p", pid]))
-            if age is not None and (now() - since).total_seconds() < age - 5:
-                continue  # it was running before the grant, so the run did not start it
-        full = run(["ps", "-o", "command=", "-p", pid]).strip()
-        if not full or helper_command(full):
-            continue
-        cmd = full[:100]
-        listen = [l[1:] for l in run(["lsof", "-nP", "-a", "-p", pid, "-iTCP", "-sTCP:LISTEN", "-Fn"]).splitlines() if l.startswith("n")]
-        lines.append(f"worktree {pid} {'[listen ' + ' '.join(listen) + '] ' if listen else ''}{cmd}")
-    for port in ports:
-        for line in run(["lsof", "-nP", f"-iTCP:{port}", "-sTCP:LISTEN", "-Fpc"]).splitlines():
-            if line.startswith("p"):
-                lines.append(f"port {port} {line[1:]} {run(['ps', '-o', 'command=', '-p', line[1:]]).strip()[:100]}")
-    for pattern in patterns:
-        for line in run(["pgrep", "-fl", pattern]).splitlines():
-            if line.split()[0] not in skip:  # the caller's own command line names the pattern
-                lines.append(f"process {pattern}: {line[:110]}")
-    return lines
 
 
 # ---------------------------------------------------------------- helper versions
@@ -1808,19 +824,10 @@ def tell_member(sender, coord, name, message):
     return deliver(name, m.get("tool"), m.get("sessionId"), message)
 
 
-def notify(to, message):
-    """Tell coordinator `to` about a dashboard action: an inbox record from "dashboard", then direct delivery."""
-    say("dashboard", message, to)
-    c = load_roster()["coordinators"].get(to)
-    if not c:
-        return f"{to}: not a registered coordinator (inbox only)"
-    return deliver(to, c.get("tool"), c.get("sessionId"), f"[dashboard] {message}")
-
-
 # ---------------------------------------------------------------- read commands (coordinator.py and puppet.py)
 
 
-READS = ("roster", "whoami", "memory", "rules", "helper", "role", "inbox", "ledger", "events", "who", "sizes", "route", "host")
+READS = ("roster", "whoami", "rules", "helper", "role", "inbox", "ledger", "events", "who", "route", "host")
 AGO = re.compile(r"^(\d+)([smhd])$")
 AGO_UNITS = {"s": "seconds", "m": "minutes", "h": "hours", "d": "days"}
 
@@ -1869,11 +876,6 @@ def scout_stale(m, state=None, at=None):
     when = max(dt.datetime.fromisoformat(t) for t in signs if t) if any(signs) else None
     tick = float(state.get("tickMin") or m.get("tickMin") or 15)
     return (when is None or (at or now()) - when > dt.timedelta(minutes=2 * tick)), when
-
-
-def memory_path(project_root=None):
-    name = project_key(project_root)[0] if project_root else "machine"
-    return os.path.join(MEMORY, f"{name}.json"), name
 
 
 def rules_project_path(key, archive=False):
@@ -2098,9 +1100,9 @@ def since_time(text):
     return t if t.tzinfo else t.replace(tzinfo=dt.timezone.utc)
 
 
-def add_read_commands(sub, memory=None, helpers=None, roles=None, rules=None):
-    """roster, whoami, memory list, rules list/rev/validate, helper list, role list, inbox, ledger, events and who.
-    Both CLIs offer them; coordinator.py passes its memory, rules, helper and role subparsers so write subcommands sit beside list."""
+def add_read_commands(sub, helpers=None, roles=None, rules=None):
+    """roster, whoami, rules list/rev/validate, helper list, role list, inbox, ledger, events and who.
+    Both CLIs offer them; coordinator.py passes its rules, helper and role subparsers so write subcommands sit beside list."""
     sub.add_parser("roster")
     if helpers is None:
         helpers = sub.add_parser("helper").add_subparsers(dest="hcmd", required=True)
@@ -2110,11 +1112,6 @@ def add_read_commands(sub, memory=None, helpers=None, roles=None, rules=None):
     roles.add_parser("list", help="show registered master and governor routes")
     wh = sub.add_parser("whoami")
     wh.add_argument("--session-id", help="default: this session's")
-    if memory is None:
-        memory = sub.add_parser("memory").add_subparsers(dest="mcmd", required=True)
-    ml = memory.add_parser("list")
-    ml.add_argument("--project-root")
-    ml.add_argument("--json", action="store_true")
     if rules is None:
         rules = sub.add_parser("rules", help="Markdown rulebooks (fleet, machine, project)").add_subparsers(dest="rucmd", required=True)
     rl = rules.add_parser("list", help="list active rules across fleet, machine and project")
@@ -2142,9 +1139,7 @@ def add_read_commands(sub, memory=None, helpers=None, roles=None, rules=None):
             r.add_argument("--by")
             r.add_argument("--pr", type=int)
         else:
-            r.add_argument("--id", help="lease or queue ID")
-            r.add_argument("--class", dest="lcls", metavar="CLASS")
-            r.add_argument("--coordinator", help="C's grants, queue entries, lease IDs and actions")
+            r.add_argument("--coordinator", help="C's roster and lifecycle events")
     w = sub.add_parser("who", help="who owns a PR, worktree, repository or task")
     g = w.add_mutually_exclusive_group(required=True)
     g.add_argument("--pr", type=int)
@@ -2158,21 +1153,12 @@ def add_read_commands(sub, memory=None, helpers=None, roles=None, rules=None):
     hs = sub.add_parser("host", help="where this session runs (T3 Code, Claude Desktop, Codex Desktop, a CLI) and its guide")
     hs.add_argument("--set", choices=[h for h in HOSTS if h != "unknown"],
                     help="record your host when the environment does not show it (references/hosts/README.md)")
-    sz = sub.add_parser("sizes", help="a project's recorded run sizes per class: the figures to size a lease from")
-    sz.add_argument("--worktree", required=True)
-    sz.add_argument("--class", dest="lcls", metavar="CLASS")
-
-
 def event_coordinator(f, names):
     """The coordinator an events.log line (split into fields) is about, or None."""
-    if len(f) > 3 and f[1] in ("wait", "request", "acquire", "refuse"):
-        return f[3]
     for x in f:
         if x.startswith("coordinator="):
             return x.partition("=")[2]
-    if len(f) > 3 and f[1] in ("release", "unwait", "hold", "ready", "extend", "priority", "up", "move"):
-        return id_owner(f[3], names)
-    if f[1] in ("coordinate", "resign", "active", "idle"):
+    if len(f) > 2 and f[1] in ("coordinate", "resign", "active", "idle"):
         return f[2]
     return None
 
@@ -2197,8 +1183,7 @@ def log_cmd(args):
                 at = dt.datetime.fromisoformat(f[0])
             except (ValueError, IndexError):
                 continue
-            if ((since and at < since) or (args.id and args.id not in f[2:5])
-                    or (args.lcls and (len(f) < 3 or f[2] != args.lcls))
+            if ((since and at < since)
                     or (args.coordinator and event_coordinator(f, names) != args.coordinator and f"by={args.coordinator}" not in f)):
                 continue
             rows.append((line, line))
@@ -2225,9 +1210,9 @@ def log_cmd(args):
 
 
 def who_cmd(args):
-    """Owners of a PR, worktree, repository or text, from the roster, the PR and cloud
-    watch lists, and the lease state. Exit 3 when nothing matches."""
-    roster, state = load_roster(), load()
+    """Owners of a PR, worktree, repository or text, from the roster and the PR and cloud
+    watch lists. Exit 3 when nothing matches."""
+    roster = load_roster()
     hits = []
 
     def match(*fields):
@@ -2259,35 +1244,8 @@ def who_cmd(args):
                 repo, _, num = ref.rpartition("#")
                 if ((args.pr and num == str(args.pr)) or (args.repo and repo == args.repo) or match(raw)):
                     hits.append(f"{kind} watch of {coord}: {raw.strip()}")
-    for c in class_names():
-        for h in state[c] + state["queue"][c]:
-            if same_tree(h.get("worktree")) or match(h["id"], h.get("holder")):
-                hits.append(f"{c} {'held' if h in state[c] else 'queued'} {h['id']} ({h['coordinator']}): {h.get('holder', '')[:60]}")
     print("\n".join(dict.fromkeys(hits)) if hits else "no owner")
     return 0 if hits else 3
-
-
-def sizes_cmd(args):
-    """Per class of the worktree's project: limits, defaults, the recorded samples, the
-    peaks the coordinator charges and checks against, and the run-minute figures."""
-    if args.lcls and args.lcls not in class_names():
-        print(f"unknown lease class {args.lcls}; known: {', '.join(class_names())}")
-        return 2
-    key = project_key(args.worktree)[0]
-    proj, margin = load_project(key), load_machine()["sizeMargin"]
-    out = {}
-    for cls in [args.lcls] if args.lcls else class_names():
-        c = proj["classes"][cls]
-        out[cls] = {
-            "maxMinutes": c["maxMinutes"], "suggestedMinutes": suggested_minutes(proj, cls),
-            "typicalMinutes": typical_minutes(proj, cls), "runMinutes": c["runMinutes"],
-            "peakMode": c["peakMode"], "defaultGiB": c["defaultGiB"], "defaultCpus": c["defaultCpus"],
-            "gibSamples": c["samples"], "cpuSamples": c["cpuSamples"],
-            "chargedGiB": class_peak(proj, cls), "chargedCpus": class_peak(proj, cls, "cpus"),
-            "observedGiB": observed_peak(proj, cls), "observedCpus": observed_peak(proj, cls, "cpus"),
-        }
-    print(json.dumps({"project": key, "sizeMargin": margin, "classes": out}, indent=1))
-    return 0
 
 
 def helper_lines(helpers, notes=False):
@@ -2316,8 +1274,6 @@ def read_cmd(args):
         return log_cmd(args)
     if args.cmd == "who":
         return who_cmd(args)
-    if args.cmd == "sizes":
-        return sizes_cmd(args)
     if args.cmd == "route":
         return route_cmd(args)
     if args.cmd == "host":
@@ -2343,39 +1299,6 @@ def read_cmd(args):
             c["live"] = live(c)
         print(json.dumps(roster, indent=1))
         return 0
-    scopes = [memory_path()] + ([memory_path(args.project_root)] if args.project_root else [])
-    if rules_present(args.project_root) and not any(os.path.exists(p) for p, _ in scopes):
-        rows = all_active_rules(project_root=args.project_root)
-        if args.json:
-            by_scope = {}
-            for sc, r in rows:
-                by_scope.setdefault(sc, []).append({
-                    "id": r["id"], "kind": "rule", "title": r["title"], "category": r.get("category", "General"),
-                    "text": f"{r['title']}: {r['body']}", "by": r.get("by", ""), "at": r.get("updated", ""),
-                })
-            print(json.dumps(by_scope, indent=1))
-            return 0
-        print(f"Rules revision: {rules_revision(args.project_root)}")
-        if not rows:
-            print("  (none)")
-            return 0
-        cur_sc = None
-        for sc, r in rows:
-            if sc != cur_sc:
-                print(f"{sc}:")
-                cur_sc = sc
-            print(f"  - [{r['id']}] {r['title']} ({r.get('category', 'General')}, {r.get('by', '')}, {r.get('updated', '')[:10]}): {r['body']}")
-        return 0
-    out = {name: (read_json(path) or {}).get("entries", []) for path, name in scopes}
-    if args.json:
-        print(json.dumps(out, indent=1))
-        return 0
-    for name, entries in out.items():
-        print(f"{'Machine' if name == 'machine' else 'Project ' + name}:")
-        for x in entries:
-            print(f"  - [{x['kind']}] {x['text']}  ({x['id']}, {x['by']}, {x['at'][:10]})")
-        if not entries:
-            print("  (none)")
     return 0
 
 

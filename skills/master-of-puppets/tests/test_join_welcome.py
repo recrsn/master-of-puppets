@@ -92,31 +92,6 @@ class JoinWelcome(unittest.TestCase):
         self.assertIn(f"WELCOME w: a recorded your JOIN. Read the full WELCOME at {path}", text)
         self.assertIn(path, open(self.m.INBOX).read())
 
-    def test_hosted_join_uses_the_host_link_and_keeps_it_on_retry(self):
-        line = JOIN.format(wt=self.tmp.name).replace("claude s1", "antigravity thread:mcp:example")
-        link = "t3-thread://v2/example-env/thread:mcp:example"
-
-        def task():
-            return self.m.read_json(self.c.state_path("a"))["tasks"][0]
-
-        with redirect_stdout(io.StringIO()):
-            self.assertEqual(self.c.main(["join", "--text", line]), 0)
-            self.assertFalse(task().get("session"))
-            bad = "claude://claude.ai/epitaxy/thread:mcp:example"
-            self.c.upsert_task("a", "w", {"session": bad})
-            sys.modules.pop("server", None)
-            server = importlib.import_module("server")
-            self.assertNotIn(bad, str(server.render_page({})))
-            self.assertEqual(self.c.main(["join", "--text", line, "--session", link]), 0)
-            self.assertIn(link, str(server.render_page({})))
-            self.assertEqual(self.c.main(["join", "--text", line]), 0)
-            self.assertEqual(task()["session"], link)
-            self.assertEqual(self.c.main(["member", "update", "--name", "w",
-                                          "--session-id", "thread:mcp:replacement"]), 0)
-            self.assertFalse(task().get("session"))
-        self.assertIsNone(self.c.session_link("codex", "mcp:example"))
-        self.assertEqual(self.c.session_link("codex", "native-id"), "codex://threads/native-id")
-
     def test_welcome_includes_machine_and_project_workflow_files(self):
         mw = self.m.workflow_path()[0]
         pw = self.m.workflow_path(self.tmp.name)[0]
@@ -140,11 +115,6 @@ class JoinWelcome(unittest.TestCase):
         self.assertIn("isInMergeQueue", self.m.PR_GQL)
         self.assertEqual(self.m.automerge_state({**d, "isInMergeQueue": False}), "off")
         self.assertEqual(self.m.automerge_state({**d, "state": "MERGED"}), "merged")
-        sys.modules.pop("server", None)
-        flag = importlib.import_module("server").automerge_flag
-        # a record cached before the change holds a bool, and a merged PR is not fetched again
-        self.assertEqual([flag(v) for v in (True, False, None, "off", "merged", "on", "queued(pos=9,QUEUED)")],
-                         ["auto-merge on", "", "", "", "", "auto-merge on", "auto-merge queued(pos=9,QUEUED)"])
 
     def test_a_scout_command_finds_its_coordinator(self):
         with redirect_stdout(io.StringIO()):

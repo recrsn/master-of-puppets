@@ -18,23 +18,15 @@ asked to coordinate a machine).
 A per-machine coordinator session takes PR stacks to merged (running multiple
 coordinators at once is supported as an advanced path). The coordinator:
 
-- watches inboxes, lease expiry and PR state with Monitors, and runs a status
-  heartbeat round on a schedule that checks on members who forget to report;
+- watches inboxes and PR state with Monitors, and runs a status heartbeat
+  round on a schedule that checks on members who forget to report;
 - merges dependent PRs bottom-up and retargets each when its base lands,
   while owners prepare independent changes in parallel;
-- records members, tasks, decisions, and `master` / `governor` / `helper`
-  routes in a shared roster and ledger;
-- optionally grants machine-wide leases for shared actions (builds, local
-  stacks, a single browser window, a test database). Members size each run
-  (minutes, memory, cores); the coordinator grants against memory and core
-  budgets, refuses requests below their measured peaks, and checks swap, load
-  and disk;
-- gives tasks and lease queue entries a priority: all start at 0, the user's
-  urgent work goes first, and the coordinator pushes back its own sweeps and
-  scheduled runs while regular tasks wait;
-- serves one live dashboard: CPU, memory, swap and disk meters, what needs
-  you first, one board of all tasks grouped by stream and state, and lease
-  lanes, updated over SSE.
+- records members, tasks, streams, Markdown rulebooks, and `master` /
+  `governor` / `helper` routes in a shared roster and ledger;
+- gives tasks a priority: all start at 0, the user's urgent work goes first,
+  and the coordinator pushes back its own sweeps and scheduled runs while
+  regular tasks wait.
 
 ### `master`
 
@@ -66,11 +58,8 @@ ticks.
 
 A working session (standing workstream `WS:`, dedicated `Goal:`, or ephemeral
 task) joins a coordinator as a member. It reports by message (JOIN, UPDATE,
-TASK REQUEST, IDLE, LEAVE), follows ACTIVE and PAUSE directions, queues its own
-lease requests with `puppet.py request`, waits with `puppet.py await-grant`,
-asks for more time with `puppet.py extend`, releases its own leases, and takes
-its own PRs to merged. Only a coordinator grants and extends. The coordinator
-records membership and decisions.
+TASK REQUEST, IDLE, LEAVE), follows ACTIVE and PAUSE directions, and takes its
+own PRs to merged. The coordinator records membership, streams and decisions.
 
 ### `scout`
 
@@ -81,13 +70,13 @@ compliance). It records its ticks and open alerts in its own watch state via
 Scouts never implement, hold leases or open PRs.
 
 Four files in `master-of-puppets/scripts` do the work: `coordinator.py`
-(roster, members, streams, leases, messaging, role and helper registries,
-shared-record reads, watchers, config and install), `puppet.py` (the commands
-members, scouts, masters, governors and helpers run: roster, whoami, host,
-route, tell, memory, `role list`, `helper list`, the shared-record reads, lease
-request, wait, extension request, release, and scout state), `moplib.py` (the
-state code both share) and `server.py` (dashboard, with the page shell
-`dashboard.html`). All use only the Python standard library.
+(roster, members, streams, Markdown rulebooks, messaging, role and helper
+registries, shared-record reads, watchers, config and install), `puppet.py`
+(the commands members, scouts, masters, governors and helpers run: roster,
+whoami, host, route, tell, `rules list|rev|validate`, `role list`,
+`helper list`, the shared-record reads, and scout state), `moplib.py` (the
+state code both share) and `server.py` (headless single-writer state daemon
+and PR poller). All use only the Python standard library.
 
 ## Requirements
 
@@ -166,7 +155,6 @@ skill copy changes, the helpers warn that an update is due; on your word,
   run `/puppet` by itself.
 - In a read-only watcher session: `/scout` (or enrolled automatically via a
   `MASTER-OF-PUPPETS SCOUT ENROLLED` kickoff line).
-- Dashboard: `http://localhost:4720/`.
 
 In Codex, invoke the skills as `$coordinator`, `$master`, `$governor`,
 `$helper`, `$puppet`, `$scout` and `$master-of-puppets` (or by name).
@@ -176,8 +164,8 @@ CLI, Codex Desktop or the Codex CLI) and reads only that host's guide in
 send tool, session ids, scheduler, watchers and PR binding.
 
 See each role's `SKILL.md` (`skills/<role>/SKILL.md`) and
-`skills/master-of-puppets/references/` for the protocol, rules, leases, setup,
-dashboard, multi-coordinator and remote-coordinator details.
+`skills/master-of-puppets/references/` for the protocol, rules, setup,
+multi-coordinator and remote-coordinator details.
 
 ## Evals
 

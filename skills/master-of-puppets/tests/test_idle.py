@@ -32,7 +32,7 @@ class Idle(unittest.TestCase):
         self.c.deliver = lambda name, tool, sid, text: self.sent.append((name, text)) or "not delivered (test)"
         self.prs = {}
         self.c.pr_digests = lambda refs: {r: {"state": self.prs.get(r[1], "MERGED"), "mergeCommit": "abc"} for r in refs}
-        self.m.write_json(self.m.CONFIG, {"configured": True, "classes": {CLASS: dict(self.m.DEFAULT_REGISTRY[CLASS])}})
+        self.m.write_json(self.m.CONFIG, {"configured": True})
         roster = self.m.load_roster()
         roster["coordinators"]["a"] = {"heartbeat": self.m.now().isoformat(), "focus": "test", "prs": []}
         self.m.save_roster(roster)
@@ -108,18 +108,9 @@ class Idle(unittest.TestCase):
         self.prs[7] = "OPEN"
         with open(os.path.join(self.tree, "x"), "w") as f:
             f.write("x")
-        self.m.lock()
-        try:
-            state = self.m.load()
-            state["queue"][CLASS].append({"coordinator": "a", "holder": "gw build", "id": "a-q-gw-1", "priority": 0,
-                                          "since": self.m.now().isoformat(), "minutes": 5, "gib": 1, "cpus": 1,
-                                          "commands": "make", "worktree": self.tree, "project": "p"})
-            self.m.save(state, self.m.load_machine())
-        finally:
-            self.m.unlock()
         code, out = self.run_cmd(["idle", "--name", "gw", "--wake", "a new question"])
         self.assertEqual(code, 1)
-        for part in ("#7 is OPEN", "uncommitted changes", "a-q-gw-1"):
+        for part in ("#7 is OPEN", "uncommitted changes"):
             self.assertIn(part, out)
         self.assertEqual(self.member()["status"], "active")
         code, out = self.run_cmd(["idle", "--name", "gw", "--reject", "--reason", "PR #7 is open"])
@@ -144,8 +135,6 @@ class Idle(unittest.TestCase):
         self.m.save_roster(roster)
         code, out = self.run_cmd(["member", "stale", "--minutes", "30"])
         self.assertIn("no member silent", out)
-        page = str(importlib.import_module("server").render_page({}))
-        self.assertNotIn("No update for", page)
 
         code, out = self.run_cmd(["heartbeat", "--status", "idle"])  # an idle member does not keep C awake
         self.assertEqual(code, 0, out)

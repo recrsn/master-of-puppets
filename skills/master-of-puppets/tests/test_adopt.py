@@ -28,7 +28,7 @@ class Adopt(unittest.TestCase):
         self.m = importlib.import_module("moplib")
         self.c = importlib.import_module("coordinator")
         self.c.deliver = lambda name, tool, sid, text: f"{name}: delivered (test)"
-        self.m.write_json(self.m.CONFIG, {"configured": True, "classes": {CLASS: dict(self.m.DEFAULT_REGISTRY[CLASS])}})
+        self.m.write_json(self.m.CONFIG, {"configured": True})
         roster = self.m.load_roster()
         for coord in ("a", "b", "x"):
             roster["coordinators"][coord] = {"heartbeat": self.m.now().isoformat(), "focus": "test", "prs": [],
@@ -44,19 +44,6 @@ class Adopt(unittest.TestCase):
                              "s-closed": {"coordinator": "a", "label": "Closed", "status": "closed"},
                              "s-other": {"coordinator": "x", "label": "Other", "status": "open"}}
         self.m.save_roster(roster)
-        self.m.lock()
-        try:
-            state = self.m.load()
-            state["queue"][CLASS].append({"coordinator": "a", "holder": "w1 build", "id": "a-q-w1-1", "priority": 0,
-                                          "since": self.m.now().isoformat(), "minutes": 5, "gib": 1, "cpus": 0, "commands": "make"})
-            state["queue"][CLASS].append({"coordinator": "a", "holder": "a own", "id": "a-own-1", "priority": 0,
-                                          "since": self.m.now().isoformat(), "minutes": 5, "gib": 1, "cpus": 0, "commands": "make"})
-            self.m.save(state, self.m.load_machine())
-        finally:
-            self.m.unlock()
-        self.m.write_json(self.c.state_path("a"), {"tasks": [{"id": "w1", "name": "one"}],
-                                                   "decisions": [{"id": "d1", "text": "merge?", "task": "w1"},
-                                                                 {"id": "d2", "text": "release?"}]})
         with open(os.path.join(self.dir, "prs-a.txt"), "w") as f:
             f.write("owner/repo#7 watch\nowner/repo#9\n")
         with open(os.path.join(self.dir, "cloud-a.txt"), "w") as f:
@@ -73,10 +60,6 @@ class Adopt(unittest.TestCase):
             code = self.c.main(list(argv))
         return code, out.getvalue()
 
-    def coords_of_leases(self):
-        state = self.m.load()
-        return {q["id"]: q["coordinator"] for q in state["queue"][CLASS] + state[CLASS]}
-
     def test_member_accept_moves_one_member_and_refuses_a_taken_name(self):
         self.assertEqual(self.run_as("a", "member", "transfer", "--name", "w1", "--to", "b")[0], 0)
         roster = self.m.load_roster()
@@ -92,8 +75,6 @@ class Adopt(unittest.TestCase):
         roster = self.m.load_roster()
         self.assertEqual([m["name"] for m in roster["members"]["b"]], ["w1"])
         self.assertEqual(roster["coordinators"]["b"]["prs"], [11])
-        self.assertEqual(self.coords_of_leases(), {"a-q-w1-1": "b", "a-own-1": "a"})
-        self.assertEqual([d["id"] for d in self.m.read_json(self.c.state_path("b"))["decisions"]], ["d1"])
 
     def test_resign_to_then_adopt_moves_the_whole_stack(self):
         code, out = self.run_as("a", "resign", "--to", "b", "--note", "/n/HANDOFF.md")
@@ -111,8 +92,6 @@ class Adopt(unittest.TestCase):
         self.assertEqual(sorted(m["name"] for m in roster["members"]["b"]), ["cr", "sc", "w1", "w2"])
         self.assertEqual(sorted(roster["coordinators"]["b"]["prs"]), [7, 11])
         self.assertNotIn("a", roster.get("handoffs", {}))
-        self.assertEqual(set(self.coords_of_leases().values()), {"b"})
-        self.assertEqual(sorted(d["id"] for d in self.m.read_json(self.c.state_path("b"))["decisions"]), ["d1", "d2"])
         self.assertIn("owner/repo#9", open(os.path.join(self.dir, "prs-b.txt")).read())
         self.assertFalse(os.path.exists(os.path.join(self.dir, "prs-a.txt")))
         self.assertIn("HANDOFF COMPLETE — w1 — JOIN b", out)
@@ -131,7 +110,6 @@ class Adopt(unittest.TestCase):
         roster = self.m.load_roster()
         self.assertEqual(sorted(m["name"] for m in roster["members"]["b"]), ["cr", "sc", "w1", "w2"])
         self.assertEqual(roster["streams"]["s-open"]["coordinator"], "b")
-        self.assertEqual(set(self.coords_of_leases().values()), {"b"})
         self.assertEqual(sorted(roster["coordinators"]["b"]["prs"]), [7, 11])
         self.assertNotIn("a", roster.get("handoffs", {}))
         self.assertIn("owner/repo#7", open(os.path.join(self.dir, "prs-b.txt")).read())
