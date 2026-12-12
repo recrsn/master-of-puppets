@@ -1,0 +1,162 @@
+"""Thin CLI for the stateless decision-model T3 workflow coordinator."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+
+
+def load_config():
+    return json.loads((ROOT / "local.json").read_text())
+
+
+def t3(config, *args):
+    out = subprocess.check_output(
+        [config.get("cli", "t3"), "workflow", *args, "--json"], timeout=30
+    )
+    return json.loads(out)
+
+
+def start_and_wait(config, workflow, key, payload, wait=False):
+    res = t3(config, "start", workflow, "--key", key, "--input", json.dumps(payload))
+    run = res["run"]
+    if wait:
+        for delay in (0.3, 0.7, 1.5, 3, 5):
+            if run["status"] not in ("running", "queued"):
+                break
+            time.sleep(delay)
+            run = t3(config, "show", run["runId"])["run"]
+    return {"runId": run["runId"], "status": run["status"], "result": run.get("result")}
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="cmd", required=True)
+
+    s_send = sub.add_parser("send", help="Send a plain message to the coordinator")
+    s_send.add_argument("message")
+    s_send.add_argument("--from", dest="sender", default=None)
+    s_send.add_argument("--thread", default=None)
+    s_send.add_argument("--env", dest="from_env", default=None)
+    s_send.add_argument("--pr-url", default=None)
+    s_send.add_argument("--pr-head", default=None)
+    s_send.add_argument("--pr-base", default=None)
+    s_send.add_argument("--pr-project", default=None)
+    s_send.add_argument("--pr-req", default=None)
+    s_send.add_argument("--key", default=None)
+    s_send.add_argument("--wait", action="store_true")
+
+    s_pup = sub.add_parser("puppet", help="Add, update, park, unpark, or remove a puppet")
+    s_pup.add_argument("op", choices=["upsert", "park", "unpark", "remove"])
+    s_pup.add_argument("name")
+    s_pup.add_argument("--thread", default=None)
+    s_pup.add_argument("--env", default=None)
+    s_pup.add_argument("--role", choices=["goal", "ws", "scout"], default=None)
+    s_pup.add_argument("--topics", default=None, help="Comma-separated routing topics")
+    s_pup.add_argument("--project", default=None)
+    s_pup.add_argument("--notes", default=None)
+
+    s_rule = sub.add_parser("rule", help="Add or remove a structured routing rule")
+    s_rule.add_argument("op", choices=["add", "remove"])
+    s_rule.add_argument("id")
+    s_rule.add_argument("--match", default=None)
+    s_rule.add_argument("--target", default=None)
+    s_rule.add_argument("--severity", choices=["P0", "P1", "P2"], default=None)
+    s_rule.add_argument("--priority", type=int, default=None)
+
+    sub.add_parser("state", help="Print live puppets, rules, and ROUTING.md path")
+
+    a = p.parse_args()
+    cfg = load_config()
+    wf = "mop-" + cfg["space"]
+
+    if a.cmd == "state":
+        path = "mop/" + cfg["space"] + "/state"
+        rows = t3(cfg, "store", "list", path)
+        state = next((r["value"] for r in rows if r["key"] == path), {"revision": 0, "puppets": {}, "rules": []})
+        routing_file = cfg.get("routingFile") or str(ROOT / "ROUTING.md")
+        print(json.dumps({"routingFile": routing_file, "state": state}, indent=2))
+        return
+
+    if a.cmd == "send":
+        from_thread = a.thread or os.environ.get("T3CODE_THREAD_ID")
+        sender = a.sender or from_thread or "caller"
+        payload = {"from": sender, "message": a.message}
+        if from_thread:
+            payload["fromThread"] = from_thread
+        if a.from_env:
+            payload["fromEnvironment"] = a.from_env
+        if a.pr_url:
+            pr = {"url": a.pr_url}
+            if a.pr_head:
+                pr["head"] = a.pr_head
+            if a.pr_base:
+                pr["base"] = a.pr_base
+            if a.pr_project:
+                pr["project"] = a.pr_project
+            if a.pr_req:
+                pr["requirements"] = a.pr_req
+            payload["pr"] = pr
+        key = a.key or "msg-" + hashlib.sha256(
+            json.dumps([payload, int(time.time() * 1000)], sort_keys=True).encode()
+        ).hexdigest()[:24]
+        res = start_and_wait(cfg, wf, key, payload, wait=a.wait)
+        print(json.dumps(res))
+        return
+
+    if a.cmd == "puppet":
+        op_map = {
+            "upsert": "upsert_puppet",
+            "park": "park_puppet",
+            "unpark": "unpark_puppet",
+            "remove": "remove_puppet",
+        }
+        payload = {"kind": op_map[a.op], "name": a.name}
+        if a.thread:
+            payload["thread"] = a.thread
+        if a.env is not None:
+            payload["environment"] = None if a.env == "" else a.env
+        if a.role:
+            payload["role"] = a.role
+        if a.topics is not None:
+            payload["topics"] = [t.strip() for t in a.topics.split(",") if t.strip()]
+        if a.project:
+            payload["project"] = a.project
+        if a.notes is not None:
+            payload["notes"] = a.notes
+        key = "state-" + hashlib.sha256(
+            json.dumps([payload, int(time.time() * 1000)], sort_keys=True).encode()
+        ).hexdigest()[:24]
+        res = start_and_wait(cfg, wf + "-state", key, payload, wait=True)
+        print(json.dumps(res))
+        if res["status"] != "completed":
+            sys.exit(2)
+        return
+
+    if a.cmd == "rule":
+        payload = {"kind": "add_rule" if a.op == "add" else "remove_rule", "id": a.id}
+        if a.op == "add":
+            if not a.match or not a.target:
+                raise SystemExit("rule add requires --match and --target")
+            payload["match"] = a.match
+            payload["target"] = a.target
+            if a.severity:
+                payload["severity"] = a.severity
+            if a.priority is not None:
+                payload["priority"] = a.priority
+        key = "state-" + hashlib.sha256(
+            json.dumps([payload, int(time.time() * 1000)], sort_keys=True).encode()
+        ).hexdigest()[:24]
+        res = start_and_wait(cfg, wf + "-state", key, payload, wait=True)
+        print(json.dumps(res))
+        if res["status"] != "completed":
+            sys.exit(2)
+
+
+if __name__ == "__main__":
+    main()
