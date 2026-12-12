@@ -28,8 +28,9 @@ export async function cleanCheckout(path) {
 
 // Only operator-selected lines from the PR commit. Never read the checkout's
 // working files, follow symlinks, or let an event choose a local path.
-export async function sourceContext(worktree, head, context) {
-  const { path, first, last } = context;
+async function readExcerpt(worktree, head, slice) {
+  requireThat(slice && typeof slice === "object" && !Array.isArray(slice), "Invalid verification context");
+  const { path, first, last } = slice;
   requireThat(
     isAbsolute(worktree) &&
       sha(head) &&
@@ -58,7 +59,24 @@ export async function sourceContext(worktree, head, context) {
     lines.length === last - first + 1 && lines.join("\n").length <= 8000 && !stdout.includes("\0"),
     "Missing, binary or oversized verification context",
   );
-  return { head, path, first, last, lines };
+  return { path, first, last, lines };
+}
+
+export async function sourceContext(worktree, head, context) {
+  if (Array.isArray(context)) {
+    requireThat(context.length >= 1 && context.length <= 8, "Invalid verification context");
+    const excerpts = [];
+    let totalChars = 0;
+    for (const slice of context) {
+      const excerpt = await readExcerpt(worktree, head, slice);
+      totalChars += excerpt.lines.join("\n").length;
+      requireThat(totalChars <= 32000, "Missing, binary or oversized verification context");
+      excerpts.push(excerpt);
+    }
+    return { head, excerpts };
+  }
+  const excerpt = await readExcerpt(worktree, head, context);
+  return { head, ...excerpt };
 }
 
 export const digest = (value) => createHash("sha256").update(JSON.stringify(value)).digest("hex");

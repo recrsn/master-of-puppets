@@ -47,12 +47,14 @@ HTTPS URL), `base` (intended branch), and `ships` (boolean). Optional `after`
 names a parent PR task.
 
 For a diff that omits important surrounding lines, set an optional task field
-`"context":{"path":"config/example.json","first":12,"last":30}`. The workflow
-reads the tracked blob from the owner’s local repository at the verified head.
-Use a non-sensitive excerpt of up to 80 lines and 8,000 characters. It is
-journaled and sent to the reviewer. Missing objects or invalid ranges pause the
-run. The verifier uses the host PR diff, body and any pinned excerpt. Include
-actual validation results in the member note. Never put credentials in either.
+`"context":{"path":"config/example.json","first":12,"last":30}` (or an array of
+up to 8 such `{path, first, last}` excerpts for multi-file context). The workflow
+reads each tracked blob from the owner’s local repository at the verified head.
+Use non-sensitive excerpts of up to 80 lines and 8,000 characters each (32,000
+characters total). They are journaled and sent to the reviewer. Missing objects
+or invalid ranges pause the run. The verifier uses the host PR diff, body and
+any pinned excerpts. Include actual validation results in the member note. Never
+put credentials in either.
 
 Add members and tasks atomically. Each step reads the current file.
 Set `cli` to the absolute executable path if the server needs it. Changing or dropping an existing assignment stops processing for

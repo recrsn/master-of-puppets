@@ -88,7 +88,11 @@ Run each pass quietly and systematically:
      verified (forwarding cross-host release receipts to affected remote owners
      and their coordinator/governor); for `decision` waits requiring user
      approval, verify facts, forward to `master` with the workflow `runId`, and
-     keep waiting until the user's verbatim decision returns.
+     keep waiting until the user's verbatim decision returns. When a member
+     raises a `blocker` because a diff-only workflow verifier lacked unchanged
+     repository context, pin the needed `context` excerpt(s) on the task or
+     delegate a separate read-only verifier rather than self-verifying PR code
+     in the governor thread.
 2. **Audit active workstreams** (check the latest 3–4 messages and linked PR
    watch state of each unsettled workstream):
    - **Planned-but-unstarted work:** an agent stopped at "I will/would do X" or

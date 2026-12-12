@@ -238,7 +238,8 @@ test("review context reads a bounded range at the head, never the working file",
   const git = (...args) => execFileSync("git", args, { cwd, encoding: "utf8" }).trim();
   git("init", "--quiet");
   writeFileSync(join(cwd, "settings"), "before\ntarget\nafter");
-  git("add", "settings");
+  writeFileSync(join(cwd, "helper"), "one\ntwo\nthree");
+  git("add", "settings", "helper");
   git(
     "-c",
     "user.name=Test",
@@ -254,8 +255,18 @@ test("review context reads a bounded range at the head, never the working file",
   writeFileSync(join(cwd, "settings"), "new\nunrelated\ncontents");
   const range = { path: "settings", first: 2, last: 2 };
   assert.deepEqual((await sourceContext(cwd, head, range)).lines, ["target"]);
+  const multi = await sourceContext(cwd, head, [range, { path: "helper", first: 1, last: 2 }]);
+  assert.deepEqual(
+    multi.excerpts.map((e) => [e.path, e.lines]),
+    [
+      ["settings", ["target"]],
+      ["helper", ["one", "two"]],
+    ],
+  );
   for (const invalid of [{ path: "../settings" }, { first: 0 }, { last: 4 }, { last: 100 }]) {
     await assert.rejects(sourceContext(cwd, head, { ...range, ...invalid }), /context/);
   }
+  await assert.rejects(sourceContext(cwd, head, []), /context/);
+  await assert.rejects(sourceContext(cwd, head, Array(9).fill(range)), /context/);
   await assert.rejects(sourceContext(cwd, "HEAD", range), /context/);
 });
