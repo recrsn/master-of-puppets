@@ -10,8 +10,7 @@ for activity or use it as a delivery destination. Route actionable reports to
 owners and unresolved decisions or missing routes to the master. Keep holds, approvals, watches and leases in force.
 Do not start a second coordinator or wake paused work.
 
-For master dispatch and owner replies, read [user requests](t3-workflows/README.md#user-requests).
-For installation, read the [workflow coordinator guide](t3-workflows/README.md).
+For installation and workflow routing details, read the [workflow coordinator guide](t3-workflows/README.md).
 
 Read this when your host is T3 Code ([README.md](README.md) tells you how to
 find your host). T3 Code runs Claude, Codex and other providers, for example

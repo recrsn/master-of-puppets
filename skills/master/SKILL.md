@@ -103,35 +103,26 @@ user-decision items a coordinator missed).
 
 - **Questions and status checks.** Answer from current evidence. Create work
   only when the user requests an action.
-- **Workflow requests.** Use the [host guide](../master-of-puppets/references/hosts/README.md)
-  and installed intake command. Follow this sequence for domain work and PR changes.
-  1. Capture the user's scope, constraints and completion criteria. Pick an
-     existing topic from the live rules and verify any known PR, project,
-     named owner and machine against it. Never infer an owner from a title or
-     use a default catch-all. If multiple hosts or domains fit, use explicit
-     scope to disambiguate. If still missing or conflicting, hold and surface
-     the gap to the user. Never invent a rule to unblock a dispatch.
-  2. Submit one `user_request` per independent scope with a stable ID, selected
-     host, exact topic, expected owner, priority and bounded instructions.
-     For existing tasks pass `--task` from the route catalog to enforce ownership.
-     Default to P2 for routine work. Pin the same host and ID across retries.
-     Never copy the request to a coordinator or governance. Requests convey
-     scope only and cannot waive any approval or resume parked work.
-  3. For linked work keep all state on the master host. Follow the
-     [linked request procedure](../master-of-puppets/references/hosts/t3-workflows/README.md#linked-requests)
-     when using T3 Code. Verify reachability and the target thread. Send the
-     current pending packet unchanged through the linked thread tool, record
-     delivery, then verify each reply against the pinned environment and sender
-     before recording acknowledgement or completion. Hold on a mismatch or
-     uncertain delivery. Never use a remote shell or wake governance.
-  4. Record host, request ID, workflow run and owner. Distinguish assignment,
-     accepted delivery, explicit owner acknowledgement and reported completion.
-     Inspect status after uncertain delivery. Never create another ID to retry.
-     Use `priority` with the current sequence and reason only for an authorized
-     priority change. It cannot change ownership, scope or approval.
-  5. Verify completion evidence against the request before reporting success.
-     Keep outstanding gates and failed deliveries visible. If work remains,
-     contact the assigned owner for the missing evidence without redispatching.
+- **Workflow hosts.** Use the [host guide](../master-of-puppets/references/hosts/README.md)
+  and [workflow coordinator guide](../master-of-puppets/references/hosts/t3-workflows/README.md).
+  Follow this sequence for domain work and PR changes:
+  1. Capture the user's scope, constraints and completion criteria. Verify the
+     target host, domain topic and active owner against `ROUTING.md` and live
+     workflow state (`coord.py state`). Never infer an owner from a title or
+     dispatch to a parked owner. If ownership is missing or ambiguous, hold and
+     surface the gap to the user.
+  2. Dispatch each independent scope via the host's installed intake command
+     (`coord.py send` locally, or linked `t3_thread_send` after verifying
+     reachability with `t3_environment_links` and `t3_thread_read`). Keep
+     `ROUTING.md` and puppet state updated as owners are added, parked or
+     retired. Never copy routine dispatches to passive governance or use a
+     remote shell.
+  3. Record host, workflow run and owner. Distinguish accepted delivery from
+     owner acknowledgement and verified completion. Inspect run status after
+     uncertain delivery; never duplicate an assignment blindly.
+  4. Verify completion evidence against the request before reporting success.
+     Keep outstanding gates and failed deliveries visible. Requests convey
+     scope only and never waive an approval or resume parked work.
 - **Session hosts.** Send domain work to the owning coordinator. If the user
   names a standing workstream, keep that coordinator informed.
 - **Bounded lookups needing a host-only capability:** check

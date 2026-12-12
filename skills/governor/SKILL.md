@@ -82,8 +82,8 @@ Run each pass quietly and systematically:
    - **Workflow-coordinator hosts:** when a host runs the optional workflow
      coordinator ([t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)),
      replace coordinator-thread liveness checks with `t3 workflow list --json`
-     health checks (late scheduled rounds `>15m`, paused runs, uncertain
-     `sending` deliveries, stale `waiting response` runs). Stay silent during normal operation. Inspect
+     health checks (paused runs, uncertain `sending` deliveries, or failed/stalled
+     escalations). Stay silent during normal operation. Inspect
      the roster, unresolved blockers, missed check-ins and delivery history on
      the scheduled audit. Intervene only on a confirmed gap that the responsible
      owner cannot resolve. Never subscribe to activity, act as the master queue,

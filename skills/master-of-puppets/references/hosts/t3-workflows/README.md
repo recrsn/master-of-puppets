@@ -4,7 +4,7 @@ Optional local coordinator workflow for T3 Code. One installation per machine.
 Each incoming message starts a durable workflow run that reads live routing
 rules from `ROUTING.md` (maintained by Master) plus tracked puppet state,
 uses a cheap stateless decision model (default: Claude Haiku at low effort) to
-choose one of 5 actions, and executes it deterministically.
+choose one of 6 actions, and executes it deterministically.
 
 ## What it handles
 
@@ -21,6 +21,10 @@ Governance stays a **passive auditor**: the coordinator refuses any delivery to 
 
 Enable Workflows in Labs and run `node --test coordinator.test.mjs` here first.
 Copy `mop/coordinator.mjs` and `mop/coord.py` into `~/.t3/workflows/mop/`.
+When upgrading from an older workflow install, remove obsolete `report.py` and
+`request.py` scripts (or replace them with a stub pointing to `ROUTE.md` and
+`coord.py send`) and update any scheduled-task prompts that still invoke
+`report.py`.
 Create `~/.t3/workflows/mop/local.json` with your machine's routes:
 
 ```json
