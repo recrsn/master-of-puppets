@@ -59,13 +59,13 @@ function modelSpec(spec) {
 function deliver(cfg, label, messages, runId) {
   return Effect.gen(function* () {
     for (const [i, msg] of messages.entries()) {
+      if (msg.thread === cfg.governor)
+        return yield* Effect.fail("Governance is audit-only");
       const key = "delivery/" + runId + "/" + label + "/" + i;
-      yield* step(
-        label + "-" + i,
+      const claim = yield* step(
+        label + "-" + i + "-claim",
         json,
         Effect.gen(function* () {
-          if (msg.thread === cfg.governor)
-            return yield* Effect.fail("Governance is audit-only");
           const record = entry(key);
           const prior = yield* store.transaction(
             Effect.gen(function* () {
@@ -74,59 +74,72 @@ function deliver(cfg, label, messages, runId) {
               return old;
             }),
           );
-          if (prior?.status === "accepted") return prior;
+          if (prior?.status === "accepted") return { alreadySent: true, receipt: prior };
           if (prior) return yield* Effect.fail("Reconcile uncertain delivery at " + prefix + key);
+          return { alreadySent: false };
+        }),
+      );
+      if (claim.alreadySent) continue;
 
-          let receipt;
-          if (msg.environment) {
-            const sent = yield* agent("relay-" + label + "-" + i, {
-              project: cfg.project,
-              ...modelSpec(cfg.decisionModel),
-              runtimeMode: "full-access",
-              timeout: "5 minutes",
-              brief:
-                "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
-                JSON.stringify({
-                  environmentId: msg.environment,
-                  threadId: msg.thread,
-                  mode: "queue",
-                  clientRequestId: "coord-" + runId + "-" + label + "-" + i,
-                  message: msg.text,
-                }),
-              returns: Schema.Struct({
-                delivered: Schema.Boolean,
-                messageId: Schema.optionalKey(Schema.String),
-                error: Schema.optionalKey(Schema.String),
-              }),
-            });
-            if (!sent.value.delivered)
-              return yield* Effect.fail(sent.value.error || "Linked delivery failed");
-            receipt = {
+      let receipt;
+      if (msg.environment) {
+        const sent = yield* agent("relay-" + label + "-" + i, {
+          project: cfg.project,
+          ...modelSpec(cfg.decisionModel),
+          runtimeMode: "full-access",
+          timeout: "5 minutes",
+          brief:
+            "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
+            JSON.stringify({
+              environmentId: msg.environment,
+              threadId: msg.thread,
+              mode: "auto",
+              clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+              message: msg.text,
+            }),
+          returns: Schema.Struct({
+            delivered: Schema.Boolean,
+            messageId: Schema.optionalKey(Schema.String),
+            error: Schema.optionalKey(Schema.String),
+          }),
+        });
+        if (!sent.value.delivered)
+          return yield* Effect.fail(sent.value.error || "Linked delivery failed");
+        receipt = {
+          ...msg,
+          status: "accepted",
+          delivery: "linked",
+          messageId: sent.value.messageId ?? null,
+        };
+      } else {
+        receipt = yield* step(
+          label + "-" + i + "-send",
+          json,
+          Effect.tryPromise(async () => {
+            const { stdout } = await runCli(
+              cfg.cli || process.env.T3CODE_CLI_PATH || "t3",
+              ["thread", "send", "--json", msg.thread, msg.text],
+              { timeout: 30000 },
+            );
+            const sent = JSON.parse(stdout);
+            if (sent.threadId !== msg.thread || !sent.messageId)
+              throw new Error("Unknown local delivery result");
+            return {
               ...msg,
               status: "accepted",
-              delivery: "linked",
-              messageId: sent.value.messageId ?? null,
+              delivery: sent.delivery ?? "auto",
+              runId: sent.runId ?? null,
+              messageId: sent.messageId,
             };
-          } else {
-            receipt = yield* Effect.tryPromise(async () => {
-              const { stdout } = await runCli(
-                cfg.cli || process.env.T3CODE_CLI_PATH || "t3",
-                ["thread", "send", "--json", msg.thread, msg.text],
-                { timeout: 30000 },
-              );
-              const sent = JSON.parse(stdout);
-              if (sent.threadId !== msg.thread || !sent.messageId)
-                throw new Error("Unknown local delivery result");
-              return {
-                ...msg,
-                status: "accepted",
-                delivery: sent.delivery ?? "queued",
-                runId: sent.runId ?? null,
-                messageId: sent.messageId,
-              };
-            });
-          }
-          yield* record.set(receipt);
+          }),
+        );
+      }
+
+      yield* step(
+        label + "-" + i + "-record",
+        json,
+        Effect.gen(function* () {
+          yield* entry(key).set(receipt);
           return receipt;
         }),
       );
