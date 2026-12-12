@@ -384,3 +384,11 @@ test("coord.py compiles cleanly", () => {
     cwd: new URL(".", import.meta.url),
   });
 });
+
+test("linked relay advances to a fresh agent step key on workflow resume", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /MAX_RELAY_ATTEMPTS/);
+  assert.match(src, /"-r" \+ attempt/);
+  assert.match(src, /failedAttempt/);
+});

@@ -83,34 +83,52 @@ function deliver(cfg, label, messages, runId) {
 
       let receipt;
       if (msg.environment) {
-        const sent = yield* agent("relay-" + label + "-" + i, {
-          project: cfg.project,
-          ...modelSpec(cfg.decisionModel),
-          runtimeMode: "full-access",
-          timeout: "5 minutes",
-          brief:
-            "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
-            JSON.stringify({
-              environmentId: msg.environment,
-              threadId: msg.thread,
-              mode: "auto",
-              clientRequestId: "coord-" + runId + "-" + label + "-" + i,
-              message: msg.text,
+        const MAX_RELAY_ATTEMPTS = 10;
+        for (let attempt = 0; attempt < MAX_RELAY_ATTEMPTS; attempt++) {
+          const stepName =
+            attempt === 0
+              ? "relay-" + label + "-" + i
+              : "relay-" + label + "-" + i + "-r" + attempt;
+          const sent = yield* agent(stepName, {
+            project: cfg.project,
+            ...modelSpec(cfg.decisionModel),
+            runtimeMode: "full-access",
+            timeout: "5 minutes",
+            brief:
+              "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
+              JSON.stringify({
+                environmentId: msg.environment,
+                threadId: msg.thread,
+                mode: "auto",
+                clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+                message: msg.text,
+              }),
+            returns: Schema.Struct({
+              delivered: Schema.Boolean,
+              messageId: Schema.optionalKey(Schema.String),
+              error: Schema.optionalKey(Schema.String),
             }),
-          returns: Schema.Struct({
-            delivered: Schema.Boolean,
-            messageId: Schema.optionalKey(Schema.String),
-            error: Schema.optionalKey(Schema.String),
-          }),
-        });
-        if (!sent.value.delivered)
+          });
+          if (sent.value.delivered) {
+            receipt = {
+              ...msg,
+              status: "accepted",
+              delivery: "linked",
+              messageId: sent.value.messageId ?? null,
+            };
+            break;
+          }
+          const rec = Option.getOrNull(yield* entry(key).get);
+          const pausedThrough = typeof rec?.failedAttempt === "number" ? rec.failedAttempt : -1;
+          if (pausedThrough >= attempt && attempt + 1 < MAX_RELAY_ATTEMPTS) continue;
+          yield* entry(key).set({
+            ...msg,
+            status: "sending",
+            failedAttempt: attempt,
+            lastError: sent.value.error ?? "Linked delivery failed",
+          });
           return yield* Effect.fail(sent.value.error || "Linked delivery failed");
-        receipt = {
-          ...msg,
-          status: "accepted",
-          delivery: "linked",
-          messageId: sent.value.messageId ?? null,
-        };
+        }
       } else {
         receipt = yield* step(
           label + "-" + i + "-send",
