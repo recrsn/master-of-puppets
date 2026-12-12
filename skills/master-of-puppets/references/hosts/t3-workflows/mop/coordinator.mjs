@@ -6,6 +6,7 @@ const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:._%-]{0,255}$/;
 const ROLES = new Set(["goal", "ws", "scout"]);
 const SEVERITIES = new Set(["P0", "P1", "P2"]);
 const STATUSES = new Set(["active", "parked"]);
+const LOCAL_ENV_SENTINELS = new Set(["local", "localhost", "self", "none", "null"]);
 
 function requireThat(ok, message) {
   if (!ok) throw new Error(message);
@@ -15,6 +16,16 @@ export const validName = (v) =>
   typeof v === "string" && !Object.hasOwn(Object.prototype, v) && NAME_RE.test(v);
 
 export const validId = (v) => typeof v === "string" && ID_RE.test(v);
+
+export function normalizeEnvironment(env, localEnv) {
+  if (typeof env !== "string") return undefined;
+  const trimmed = env.trim();
+  if (!trimmed || LOCAL_ENV_SENTINELS.has(trimmed.toLowerCase())) return undefined;
+  if (typeof localEnv === "string" && localEnv.trim() && trimmed === localEnv.trim()) {
+    return undefined;
+  }
+  return trimmed;
+}
 
 export function emptyState() {
   return { revision: 0, puppets: {}, rules: [] };
@@ -37,8 +48,13 @@ export function validateConfig(config) {
   requireThat(config && typeof config === "object", "Missing local config");
   requireThat(validName(config.space), "Invalid space name");
   requireThat(config.project && typeof config.project === "string", "Missing default project");
+  const localEnv = normalizeEnvironment(config.environment);
+  requireThat(localEnv === undefined || validId(localEnv), "Invalid local environment");
   const masterThread = typeof config.master === "string" ? config.master : config.master?.thread;
-  const masterEnv = typeof config.master === "string" ? undefined : config.master?.environment;
+  const masterEnv = normalizeEnvironment(
+    typeof config.master === "string" ? undefined : config.master?.environment,
+    localEnv,
+  );
   requireThat(validId(masterThread), "Invalid master thread");
   requireThat(masterEnv === undefined || validId(masterEnv), "Invalid master environment");
   requireThat(
@@ -48,10 +64,11 @@ export function validateConfig(config) {
   return jsonSafe({
     space: config.space,
     project: config.project,
+    ...(localEnv ? { environment: localEnv } : {}),
     cli: config.cli,
     routingFile: config.routingFile ?? config.rulesFile,
     governor: config.governor,
-    master: { thread: masterThread, environment: masterEnv },
+    master: { thread: masterThread, ...(masterEnv ? { environment: masterEnv } : {}) },
     decisionModel: config.decisionModel ?? {
       instanceId: "claudeAgent",
       model: "claude-haiku-5-5",
@@ -115,8 +132,9 @@ export function mutateState(config, state, op, now = Date.now()) {
     requireThat(thread !== cfg.governor, "Governor cannot be registered as a puppet");
     requireThat(ROLES.has(role), "Invalid puppet role (expected goal, ws, or scout)");
     requireThat(STATUSES.has(status), "Invalid puppet status");
-    const environment =
+    const rawEnv =
       op.environment === null ? undefined : (op.environment ?? existing?.environment);
+    const environment = normalizeEnvironment(rawEnv, cfg.environment);
     requireThat(environment === undefined || validId(environment), "Invalid puppet environment");
     const topics = op.topics !== undefined ? cleanTopics(op.topics) : (existing?.topics ?? []);
     next.puppets[op.name] = {
@@ -212,16 +230,19 @@ export function mutateState(config, state, op, now = Date.now()) {
 export function buildDecisionPrompt(config, state, incoming, routingMarkdown = "", routingPath = "") {
   const cfg = validateConfig(config);
   const st = normalizeState(state);
-  const activePuppets = Object.entries(st.puppets).map(([name, p]) => ({
-    name,
-    role: p.role,
-    status: p.status,
-    topics: p.topics,
-    project: p.project,
-    thread: p.thread,
-    environment: p.environment ?? "local",
-    notes: p.notes || undefined,
-  }));
+  const activePuppets = Object.entries(st.puppets).map(([name, p]) => {
+    const env = normalizeEnvironment(p.environment, cfg.environment);
+    return {
+      name,
+      role: p.role,
+      status: p.status,
+      topics: p.topics,
+      project: p.project,
+      thread: p.thread,
+      ...(env ? { environment: env } : {}),
+      notes: p.notes || undefined,
+    };
+  });
 
   return [
     "You are a stateless coordinator decision model. Read ROUTING.md below (maintained by Master) and classify the incoming message into exactly ONE action, then submit structured JSON via t3_submit_output. Do not run shell commands, do not edit files, do not message anyone yourself.",
@@ -229,11 +250,11 @@ export function buildDecisionPrompt(config, state, incoming, routingMarkdown = "
     "",
     "Allowed actions:",
     "1. escalate_master — sender reports a blocker or needs a user/master decision.",
-    "2. route_work — work item or directive from master; route to the matching active WS/Goal per ROUTING.md (supply targetPuppet and/or targetThread + optional targetEnvironment). If no active owner matches or the owner is parked, use escalate_master instead.",
-    "3. launch_thread — request to start a new Goal, WS, or Scout thread. Supply puppetName (lowercase slug), role (goal|ws|scout), topics, project, title, prompt, and optional environment/worktree/branch/notes.",
-    "4. scout_alert — alert from a scout; supply targetPuppet and/or targetThread + optional targetEnvironment for the matching active owner, and severity (P0|P1|P2). Set notifyMaster=true for P0 / high severity or when no active owner exists.",
+    "2. route_work — work item or directive from master; route to the matching active WS/Goal per ROUTING.md (supply targetPuppet short name and/or targetThread + optional targetEnvironment; omit targetEnvironment for local threads). If no active owner matches or the owner is parked, use escalate_master instead.",
+    "3. launch_thread — request to start a new Goal, WS, or Scout thread. Supply puppetName (lowercase slug), role (goal|ws|scout), topics, project, title, prompt, and optional environment (omit for local host)/worktree/branch/notes.",
+    "4. scout_alert — alert from a scout; supply targetPuppet (short name) and/or targetThread + optional targetEnvironment (omit for local threads) for the matching active owner, and severity (P0|P1|P2). Set notifyMaster=true for P0 / high severity or when no active owner exists.",
     "5. verify_pr — WS or Goal reports a PR is ready for verification; supply prUrl (https), optional head/base/project/requirements, and summary.",
-    "6. deployment_watch — deploy request or watch on a deploy/release. Supply targetPuppet and/or targetThread + optional targetEnvironment for an active watcher scout configured in ROUTING.md / roster, and summary. Set notifyMaster=true for deploy requests (which need Master release decision/approval) or when no active watcher scout is available.",
+    "6. deployment_watch — deploy request or watch on a deploy/release. Supply targetPuppet (short name) and/or targetThread + optional targetEnvironment (omit for local threads) for an active watcher scout configured in ROUTING.md / roster, and summary. Set notifyMaster=true for deploy requests (which need Master release decision/approval) or when no active watcher scout is available.",
     "7. update_puppet — request to add, update, park, unpark, or remove a puppet in coordinator state.",
     "8. noop — routine FYI or heartbeat that requires no routing.",
     "",
@@ -260,8 +281,9 @@ export function buildDecisionPrompt(config, state, incoming, routingMarkdown = "
   ].join("\n");
 }
 
-function destOf(puppet) {
-  return { thread: puppet.thread, environment: puppet.environment };
+function destOf(puppet, localEnv) {
+  const environment = normalizeEnvironment(puppet.environment, localEnv);
+  return { thread: puppet.thread, ...(environment ? { environment } : {}) };
 }
 
 function guardDest(cfg, dest) {
@@ -300,17 +322,26 @@ function planExecutionInner(config, state, incoming, decision) {
     };
   }
 
-function resolveTarget(st, decision) {
-  const puppet = decision.targetPuppet ? st.puppets[decision.targetPuppet] : null;
+function resolveTarget(cfg, st, decision) {
+  const puppet =
+    decision.targetPuppet && Object.hasOwn(st.puppets, decision.targetPuppet)
+      ? st.puppets[decision.targetPuppet]
+      : null;
   if (puppet) {
     if (puppet.status !== "active") return { dest: null, parked: true, name: decision.targetPuppet };
-    return { dest: destOf(puppet), parked: false, name: decision.targetPuppet };
+    return { dest: destOf(puppet, cfg.environment), parked: false, name: decision.targetPuppet };
   }
   if (decision.targetThread && validId(decision.targetThread)) {
-    const env = decision.targetEnvironment || undefined;
+    const byThread = Object.entries(st.puppets).find(([, p]) => p.thread === decision.targetThread);
+    if (byThread) {
+      const [name, p] = byThread;
+      if (p.status !== "active") return { dest: null, parked: true, name };
+      return { dest: destOf(p, cfg.environment), parked: false, name };
+    }
+    const env = normalizeEnvironment(decision.targetEnvironment, cfg.environment);
     if (env !== undefined) requireThat(validId(env), "Invalid targetEnvironment");
     return {
-      dest: { thread: decision.targetThread, environment: env },
+      dest: { thread: decision.targetThread, ...(env ? { environment: env } : {}) },
       parked: false,
       name: decision.targetPuppet || decision.targetThread,
     };
@@ -319,7 +350,7 @@ function resolveTarget(st, decision) {
 }
 
   if (action === "route_work") {
-    const resolved = resolveTarget(st, decision);
+    const resolved = resolveTarget(cfg, st, decision);
     if (!resolved.dest) {
       const why = resolved.parked
         ? "Puppet '" + resolved.name + "' is parked"
@@ -368,7 +399,7 @@ function resolveTarget(st, decision) {
       typeof decision.prompt === "string" && decision.prompt.trim(),
       "Missing prompt for launch_thread",
     );
-    const environment = decision.environment || undefined;
+    const environment = normalizeEnvironment(decision.environment, cfg.environment);
     requireThat(environment === undefined || validId(environment), "Invalid launch environment");
     return {
       kind: "launch_thread",
@@ -390,7 +421,7 @@ function resolveTarget(st, decision) {
 
   if (action === "scout_alert") {
     const severity = SEVERITIES.has(decision.severity) ? decision.severity : "P1";
-    const resolved = resolveTarget(st, decision);
+    const resolved = resolveTarget(cfg, st, decision);
     const deliveries = [];
     const summary = decision.summary || incoming.message;
 
@@ -439,14 +470,15 @@ function resolveTarget(st, decision) {
       incoming.from && Object.hasOwn(st.puppets, incoming.from) ? st.puppets[incoming.from] : null;
     const requesterThread =
       decision.requesterThread || incoming.fromThread || requesterPuppet?.thread;
-    const requesterEnvironment =
-      decision.requesterEnvironment ||
-      incoming.fromEnvironment ||
-      requesterPuppet?.environment ||
-      undefined;
+    const requesterEnvironment = normalizeEnvironment(
+      decision.requesterEnvironment ?? incoming.fromEnvironment ?? requesterPuppet?.environment,
+      cfg.environment,
+    );
+    if (requesterEnvironment !== undefined)
+      requireThat(validId(requesterEnvironment), "Invalid requesterEnvironment");
     const requester = guardDest(cfg, {
       thread: requesterThread,
-      environment: requesterEnvironment,
+      ...(requesterEnvironment ? { environment: requesterEnvironment } : {}),
     });
     return {
       kind: "verify_pr",
@@ -464,7 +496,7 @@ function resolveTarget(st, decision) {
   }
 
   if (action === "deployment_watch") {
-    const resolved = resolveTarget(st, decision);
+    const resolved = resolveTarget(cfg, st, decision);
     const summary = decision.summary || incoming.message;
     const deliveries = [];
     if (resolved.dest) {
@@ -517,7 +549,10 @@ function resolveTarget(st, decision) {
         kind,
         name: decision.puppetName,
         thread: decision.thread,
-        environment: decision.environment,
+        environment:
+          decision.environment === undefined
+            ? undefined
+            : (normalizeEnvironment(decision.environment, cfg.environment) ?? null),
         role: decision.role,
         topics: decision.topics,
         project: decision.project,

@@ -6,6 +6,7 @@ import {
   buildVerifierPrompt,
   emptyState,
   mutateState,
+  normalizeEnvironment,
   planExecution,
   validateConfig,
 } from "./mop/coordinator.mjs";
@@ -391,4 +392,111 @@ test("linked relay advances to a fresh agent step key on workflow resume", async
   assert.match(src, /MAX_RELAY_ATTEMPTS/);
   assert.match(src, /"-r" \+ attempt/);
   assert.match(src, /failedAttempt/);
+  assert.match(src, /normalizeEnvironment\(msg\.environment/);
+  assert.match(src, /normalizeEnvironment\(launch\.environment/);
+});
+
+test("local environment sentinels and local host ID normalize to undefined; targetThread resolves canonical puppet name", () => {
+  assert.equal(normalizeEnvironment("local"), undefined);
+  assert.equal(normalizeEnvironment(" LOCAL "), undefined);
+  assert.equal(normalizeEnvironment("localhost"), undefined);
+  assert.equal(normalizeEnvironment("self"), undefined);
+  assert.equal(normalizeEnvironment("none"), undefined);
+  assert.equal(normalizeEnvironment("null"), undefined);
+  assert.equal(normalizeEnvironment(""), undefined);
+  assert.equal(normalizeEnvironment("env-self", "env-self"), undefined);
+  assert.equal(normalizeEnvironment("env-remote", "env-self"), "env-remote");
+
+  const { config, state } = fixture({ environment: "env-self" });
+
+  // deployment_watch with targetEnvironment="local" on an untracked ROUTING.md thread -> local delivery (no environment)
+  const watchLocal = planExecution(
+    config,
+    state,
+    { from: "billing", message: "Watch release" },
+    {
+      action: "deployment_watch",
+      targetThread: "thread-untracked-scout",
+      targetEnvironment: "local",
+      summary: "Watch release",
+    },
+  );
+  assert.equal(watchLocal.kind, "deployment_watch");
+  assert.equal(watchLocal.deliveries[0].thread, "thread-untracked-scout");
+  assert.equal(watchLocal.deliveries[0].environment, undefined);
+  assert.equal("environment" in watchLocal.deliveries[0], false);
+
+  // deployment_watch with targetThread matching a registered puppet resolves canonical puppet name instead of raw thread ID
+  const watchByThread = planExecution(
+    config,
+    state,
+    { from: "billing", message: "Watch release" },
+    {
+      action: "deployment_watch",
+      targetThread: "thread-scout",
+      targetEnvironment: "local",
+      summary: "Watch release",
+    },
+  );
+  assert.equal(watchByThread.kind, "deployment_watch");
+  assert.equal(watchByThread.targetPuppet, "watch");
+  assert.equal(watchByThread.deliveries[0].label, "watch-watch");
+  assert.equal(watchByThread.deliveries[0].environment, undefined);
+
+  // targetThread matching a parked puppet respects parked status
+  const parkedState = mutateState(config, state, { kind: "park_puppet", name: "watch" }).state;
+  const watchParkedByThread = planExecution(
+    config,
+    parkedState,
+    { from: "billing", message: "Watch release" },
+    {
+      action: "deployment_watch",
+      targetThread: "thread-scout",
+      targetEnvironment: "local",
+      summary: "Watch release",
+    },
+  );
+  assert.equal(watchParkedByThread.kind, "escalate_master");
+  assert.match(watchParkedByThread.deliveries[0].text, /parked/);
+
+  // launch_thread and verify_pr strip "local" and matching cfg.environment
+  const launchLocal = planExecution(
+    config,
+    state,
+    { from: "master", message: "Start local scout" },
+    {
+      action: "launch_thread",
+      puppetName: "local-scout",
+      role: "scout",
+      environment: "local",
+      prompt: "Watch releases.",
+    },
+  );
+  assert.equal(launchLocal.launch.environment, undefined);
+
+  const verifyLocal = planExecution(
+    config,
+    state,
+    { from: "ui", fromThread: "thread-ui", fromEnvironment: "env-self", message: "Verify PR" },
+    {
+      action: "verify_pr",
+      prUrl: "https://github.com/owner/repo/pull/101",
+      requesterEnvironment: "local",
+      summary: "Verify PR",
+    },
+  );
+  assert.equal(verifyLocal.requester.environment, undefined);
+
+  // upsert_puppet never persists "local"
+  const upserted = mutateState(config, state, {
+    kind: "upsert_puppet",
+    name: "ui",
+    environment: "local",
+  });
+  assert.equal(upserted.puppet.environment, undefined);
+  assert.equal("environment" in upserted.puppet, false);
+
+  // decision prompt does not label local puppets with "environment":"local"
+  const prompt = buildDecisionPrompt(config, state, { from: "master", message: "hi" });
+  assert.doesNotMatch(prompt, /"environment":"local"/);
 });

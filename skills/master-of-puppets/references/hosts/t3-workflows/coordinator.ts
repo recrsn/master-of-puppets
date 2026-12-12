@@ -9,6 +9,7 @@ import {
   buildVerifierPrompt,
   emptyState,
   mutateState,
+  normalizeEnvironment,
   normalizeState,
   planExecution,
   validateConfig,
@@ -82,7 +83,8 @@ function deliver(cfg, label, messages, runId) {
       if (claim.alreadySent) continue;
 
       let receipt;
-      if (msg.environment) {
+      const targetEnv = normalizeEnvironment(msg.environment, cfg.environment);
+      if (targetEnv) {
         const MAX_RELAY_ATTEMPTS = 10;
         for (let attempt = 0; attempt < MAX_RELAY_ATTEMPTS; attempt++) {
           const stepName =
@@ -97,7 +99,7 @@ function deliver(cfg, label, messages, runId) {
             brief:
               "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
               JSON.stringify({
-                environmentId: msg.environment,
+                environmentId: targetEnv,
                 threadId: msg.thread,
                 mode: "auto",
                 clientRequestId: "coord-" + runId + "-" + label + "-" + i,
@@ -167,7 +169,8 @@ function deliver(cfg, label, messages, runId) {
 
 function launchThread(cfg, launch, runId) {
   return Effect.gen(function* () {
-    if (launch.environment) {
+    const launchEnv = normalizeEnvironment(launch.environment, cfg.environment);
+    if (launchEnv) {
       const started = yield* agent("launch-" + launch.puppetName, {
         project: cfg.project,
         ...modelSpec(cfg.decisionModel),
@@ -176,7 +179,7 @@ function launchThread(cfg, launch, runId) {
         brief:
           "Call t3_thread_launch once with the exact parameters below, then call t3_submit_output with the created threadId. Do nothing else.\n" +
           JSON.stringify({
-            environmentId: launch.environment,
+            environmentId: launchEnv,
             project: launch.project,
             title: launch.title,
             prompt: launch.prompt,
