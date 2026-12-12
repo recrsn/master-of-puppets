@@ -379,8 +379,8 @@ test("case 6: deployment_watch routes to active watcher scout or escalates to ma
   assert.match(escalatedMissing.deliveries[0].text, /no active watcher scout/);
 });
 
-test("coord.py compiles cleanly", () => {
-  execFileSync("python3", ["-m", "py_compile", "mop/coord.py"], {
+test("coord.py and report.py compile cleanly", () => {
+  execFileSync("python3", ["-m", "py_compile", "mop/coord.py", "mop/report.py"], {
     cwd: new URL(".", import.meta.url),
   });
 });
