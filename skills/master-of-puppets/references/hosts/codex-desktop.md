@@ -19,7 +19,6 @@ has.
 | Scheduled turn (heartbeat, scout tick) | `automation_update` with `kind: "heartbeat"`, attached to your thread ("Heartbeat", below) |
 | Watch a command | `exec_command`, then read it with `write_stdin` ("Watchers", below) |
 | Bind a PR and repair blockers | `attach_artifact` with the PR URL, then repair valid review and CI blockers in the owner thread. Attaching a PR does not start Auto-fix. |
-| Open the dashboard | `open_in_codex` with the browser target `http://localhost:4720/` |
 
 ## Heartbeat
 

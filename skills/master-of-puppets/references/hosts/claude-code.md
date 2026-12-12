@@ -18,7 +18,6 @@ before you decide it is missing.
 | Start an independent session (coordinators only) | Ask the user first, with the task details. They start it with the enrollment line first in the prompt. |
 | Ask the user | `AskUserQuestion`, else plain chat |
 | Bind a PR and repair blockers | No native PR binding here; the coordinator's `watch` tracks PR state, and the owner checks `gh pr view` and repairs valid review and CI blockers |
-| Open the dashboard | Give the user `http://localhost:4720/` |
 
 ## Send failures
 

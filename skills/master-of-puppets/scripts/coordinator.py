@@ -532,6 +532,10 @@ def roster_cmd(args):
                 pass
         note(args.coordinator, f"{args.name} left")
         return 0
+    session_arg = (getattr(args, "session", None) or "").strip()
+    is_bare_session = bool(session_arg and re.fullmatch(r"\S+", session_arg) and "://" not in session_arg and not session_arg.startswith("["))
+    if is_bare_session and args.session_id is None:
+        args.session_id = session_arg
     if args.session_id is not None and not re.fullmatch(r"\S+", args.session_id):
         print("Give the bare session ID as one token. Record the host thread separately.")
         return 2
@@ -580,6 +584,8 @@ def roster_cmd(args):
                         ("targets", "targets"), ("tick", "tickMin"), ("end", "end"), ("life", "life")):
         if getattr(args, flag, None) is not None:
             m[field] = getattr(args, flag)
+    if is_bare_session and (session_arg.startswith(("mcp:", "thread:mcp:")) or m.get("host") == "t3-code"):
+        m["t3Thread"] = session_arg
     if idle_wake:
         m["status"] = "active"
     if m.get("status") != "idle" and m.pop("idleSince", None):
@@ -2932,7 +2938,7 @@ def main(argv=None):
         mx.add_argument("--phase")
         mx.add_argument("--kind", choices=("ok", "work", "warn", "done"))
         mx.add_argument("--latest")
-        mx.add_argument("--session", help="session link")
+        mx.add_argument("--session", help="session ID (alias for --session-id) or session link")
         mx.add_argument("--stream", help='stream slug; "" clears it')
         mx.add_argument("--priority", type=int, help="task priority: 0 default, higher first, below 0 for background work")
         mx.add_argument("--parent", help="the JOIN parent field: a record only; every member answers to its coordinator")

@@ -18,7 +18,6 @@ between versions.
 | Scheduled turn (heartbeat, scout tick) | The CLI has no scheduler. Tell the user: a coordinator or scout needs a host that schedules turns. A shell loop gives no agent turns. |
 | Watch a command | A background command with output saved outside the repository; read the new part each turn |
 | Bind a PR and repair blockers | No native PR binding here; the coordinator's `watch` tracks PR state, and the owner checks `gh pr view` and repairs valid review and CI blockers |
-| Open the dashboard | Give the user `http://localhost:4720/` |
 
 ## Sandbox and permissions
 

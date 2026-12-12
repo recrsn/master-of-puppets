@@ -158,8 +158,7 @@ Do this only on the user's word, or to get your own name back after a
    After the old client exits, the server may briefly still report it active
    while detecting the disconnect. Allow it to disconnect, then retry and
    confirm the replacement task stays attached before reporting recovery.
-   The watcher survives a server restart on its own. Auto acquire and pool upkeep run inside the server; there is
-   nothing else to arm.
+   The watcher survives a server restart on its own.
 5. Schedule the heartbeat round (required) with your host's scheduler (the
    "Scheduled turn" row of your host guide): every 15 minutes, prompt
    "master-of-puppets heartbeat round for <slug>: run `coordinator.py round` using
@@ -786,12 +785,11 @@ On a member message or heartbeat, first handle the protocol action. A
 successful WELCOME, recorded UPDATE or clean round ends there. When a user
 report is due, lead with the outcome or the decision they need to make.
 
-Report a merge, a new or materially changed blocker, an idle or stalled lease
-slot that needs intervention, a new or materially changed host alarm, or a
+Report a merge, a new or materially changed blocker, a new or materially changed host alarm, or a
 decision for the user. Do not repeat an unchanged blocker, alarm or pending
 decision.
 
-Handle routine lease, watcher and PR events through the protocol and shared
+Handle routine watcher and PR events through the protocol and shared
 records. Skip the user-facing preamble and recap. For an uneventful scheduled
 round, use the host's quiet completion mechanism. Apply a peer's standing
 instruction and use the same quiet completion after recording it. For a

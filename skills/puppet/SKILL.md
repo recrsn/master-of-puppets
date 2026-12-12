@@ -205,10 +205,13 @@ Preserve required checks, branch protections and git hooks.
     Always anchor any delta `VERIFY REQUEST` at the last `VERIFIED` head SHA,
     never an unverified intermediate push.
   - Keep auto-merge off when a user hold or project gate requires manual
-    clearance. When a PR is blocked on a user decision (for example approving
-    accepted-risk review threads or a design choice), send `BLOCKED` to your
-    coordinator so it can surface the decision — do not just repeat the
-    question in your own thread. When a PR is paused or held waiting on a
+    clearance. When work or a PR is blocked on user action (for example expired
+    credentials/auth, approving accepted-risk review threads, or a design
+    choice), check `puppet.py helper list` when a registered helper can resolve
+    it, otherwise send `BLOCKED` to your coordinator so it can surface the
+    request and end the turn cleanly — do not repeat the question locally or
+    leave a turn hung waiting on an interactive user-input prompt (such as
+    `ask_question`). When a PR is paused or held waiting on a
     prerequisite PR or user decision with no automated progress possible,
     return it to draft if needed and stop watching it (e.g.
     `unwatch_pull_request`) to avoid no-op watch churn, then re-watch when

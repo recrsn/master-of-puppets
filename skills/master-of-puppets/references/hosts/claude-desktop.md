@@ -17,7 +17,6 @@ is missing.
 | Start an independent session (coordinators only) | Suggest a task card or chip with the enrollment line first; the user starts it |
 | Ask the user | `AskUserQuestion` |
 | Bind a PR and repair blockers | `ccd_pr`, and Auto-fix while the PR is ACTIVE |
-| Open the dashboard | Browser tools, `http://localhost:4720/` |
 
 ## Send failures
 
