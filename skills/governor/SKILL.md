@@ -92,7 +92,11 @@ Run each pass quietly and systematically:
      raises a `blocker` because a diff-only workflow verifier lacked unchanged
      repository context, pin the needed `context` excerpt(s) on the task or
      delegate a separate read-only verifier rather than self-verifying PR code
-     in the governor thread.
+     in the governor thread. Because no local coordinator thread watches the
+     governor on a workflow-coordinator host, keep a strictly **same-machine**
+     liveness check on the local governance thread (`>= 3` empty completions →
+     `freshContext: true` recovery; `> 30m` hung run → interrupt and resume;
+     escalate P0 if recovery fails; never cross-machine).
 2. **Audit active workstreams** (check the latest 3–4 messages and linked PR
    watch state of each unsettled workstream):
    - **Planned-but-unstarted work:** an agent stopped at "I will/would do X" or

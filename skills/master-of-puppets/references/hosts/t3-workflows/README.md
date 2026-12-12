@@ -150,7 +150,15 @@ and another triggers escalation. A check-in never refreshes member activity.
 On hosts using the workflow coordinator, the governor replaces coordinator-thread
 liveness checks with `t3 workflow list --json` health checks — catching late
 scheduled rounds (`>15m`), paused runs, uncertain `sending` deliveries, and stale
-`waiting response` runs.
+`waiting response` runs. Because a workflow-coordinator host has no separate
+local coordinator thread watching the local governance/`master` thread (and
+`t3_thread_send` acceptance or `scheduled_tasks` `"succeeded"` still records
+zero-output provider blackouts), configure a strictly **same-machine** liveness
+check on the local governance thread (for example in the scheduled round or a
+local watchdog): on `>= 3` consecutive empty completions (zero assistant output
+and zero tool calls), trigger `freshContext: true` recovery and verify real
+output; on a `> 30m` hung run, interrupt and resume; escalate **P0** to `master`
+or the user if recovery fails. Never add cross-machine liveness watches.
 
 A callback is claimed before sending. An accepted receipt means the host started
 or queued the turn. If a send pauses with a `sending` record, look up its exact
