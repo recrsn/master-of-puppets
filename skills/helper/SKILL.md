@@ -1,6 +1,6 @@
 ---
 name: helper
-description: On-demand capability or resource helper (for example authenticated browser, database proxy, issue lookup, or host-only tool access) in a master-of-puppets fleet. Stays idle between bounded requests, executes strictly within its declared access scope, returns verified evidence to the caller, and holds no PRs, leases or recurring ticks. Use when asked to act as a helper or standby resource thread.
+description: On-demand capability or resource helper (for example authenticated browser, database proxy, issue lookup, or host-only tool access) in a master-of-puppets fleet. Stays idle between bounded requests, executes strictly within its declared access scope, returns verified evidence to the caller, and holds no PRs or recurring ticks. Use when asked to act as a helper or standby resource thread.
 ---
 
 # Helper
@@ -11,8 +11,8 @@ proxy, an internal issue tracker, or a host-only desktop tool.
 
 You stay idle between calls. You are registered in the coordinator's helper
 registry (`coordinator.py helper set`), never enrolled as a puppet, workstream
-or scout. You hold no PRs or leases, have no tick or heartbeat obligation, and
-are never counted as a silent member.
+or scout. You hold no PRs, have no tick or heartbeat obligation, and are never
+counted as a silent member.
 
 **Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md),
 "Find your host"; run `puppet.py host`), then read only your host's guide.
@@ -47,7 +47,7 @@ send bounded requests directly to your thread.
      authorization for a gated write.
 2. **Execute only the bounded request.** Do not expand scope, start background
    watches, open PRs, or take ownership of the caller's task. Keep ownership
-   of the task, PRs and leases with the caller.
+   of the task and its PRs with the caller.
 3. **Report verified evidence accurately.**
    - Answer each specific question or check requested.
    - Distinguish observed health from observed behavior (for example, a page
@@ -67,8 +67,7 @@ send bounded requests directly to your thread.
 
 - Never enroll yourself as a puppet, workstream or scout, or send `JOIN` /
   `SCOUT JOIN` / `UPDATE` / `LEAVE`.
-- Never write product code, commit, push, open or comment on PRs, or request
-  or hold leases.
+- Never write product code, commit, push, or open or comment on PRs.
 - Never exceed your declared access scope or perform unauthorized writes or
   interactive logins.
 - Never schedule recurring ticks or heartbeat loops.

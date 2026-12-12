@@ -209,16 +209,20 @@ Remove a retired route with `coordinator.py role remove --role master|governor`.
 Registered roles appear in `roster`, `status` and `round`, and are not enrolled
 as workstreams, members or scouts.
 
-- **When a `master` is registered:** route user-decision items, P0/P1 incident
-  escalations and major milestones to the `master` route instead of interrupting
-  the user in multiple threads. When `master` relays a user decision,
-  require the user's verbatim quoted authorization (and exact PR/SHA/scope)
-  before acting on a gated action; an unquoted summary is never approval.
-- **When a `governor` is registered:** keep roster entries, PR claims and stream
-  todos accurate so fleet audits reflect real state. Act on concrete
-  rebalancing, split, Goal spin-out or cleanup directives within standing
-  authority, and route any action that requires user approval to `master` (or
-  the user). Avoid ack-of-ack echo loops when a directive needs no reply. If
+- **When a `master` is registered:** you are the primary real-time sender to
+  `master` for per-machine PR/deploy approvals, P0/P1 incident escalations and
+  major milestones (avoiding interrupting the user in multiple threads). When
+  `master` relays a user decision, require the user's verbatim quoted
+  authorization (and exact PR/SHA/scope) before acting on a gated action, and
+  record it with `relay` / `waiver` and stream todos; an unquoted summary is
+  never approval.
+- **When a `governor` is registered:** you own per-machine roster/PR/stream-todo
+  tracking, `STATUS?` check-ins and optional `--refresh-idle-worktrees`; the
+  governor owns local coordinator self-heal, transcript-level stall nudges,
+  operational/rulebook compliance and workload rebalancing. Keep roster entries,
+  PR claims and stream todos accurate so fleet audits reflect real state, act on
+  rebalancing or compliance directives within standing authority, and avoid
+  ack-of-ack echo loops when a directive needs no reply. If
   the registered `governor` is on the **same host** (no `environment_id`),
   check its liveness and self-heal it during your heartbeat round; never add
   cross-machine liveness watches.

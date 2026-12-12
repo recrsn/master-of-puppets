@@ -43,7 +43,7 @@ Send one message:
 SCOUT JOIN — <name> — <tool> <session id> — <worktree|none> — <class> — <targets> — <end condition|long-running> — tick <n> min — parent <parent|none>
 ```
 
-- `<class>` is one of `prod`, `release`, `host`, `prs`, `security` or `compliance`.
+- `<class>` is one of `prod`, `release`, `host`, `prs`, `security` or `compliance` (when a `governor` already runs operational/rulebook compliance passes, reserve `compliance` scouts for narrow, high-frequency target audits rather than duplicating the governor).
 - `<targets>` are the exact things you watch, for example monitor ids, a release tag or PR numbers.
 - `<tick>` is the number of minutes between checks: 15 or less for `prod`, and 10 to 30 for the other classes.
 
