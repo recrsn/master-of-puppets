@@ -79,6 +79,16 @@ Run each pass quietly and systematically:
      (or the user).
    - **Report auto-recovery:** send a concise note to `master` (or the user)
      whenever you trigger a local self-heal action, including the outcome.
+   - **Workflow-coordinator hosts:** when a host runs the optional workflow
+     coordinator ([t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)),
+     replace coordinator-thread liveness checks with `t3 workflow list --json`
+     health checks (late scheduled rounds `>15m`, paused runs, uncertain
+     `sending` deliveries, stale `waiting response` runs). For `wait: response`
+     runs, independently verify `receipt` waits and signal `confirmed` once
+     verified (forwarding cross-host release receipts to affected remote owners
+     and their coordinator/governor); for `decision` waits requiring user
+     approval, verify facts, forward to `master` with the workflow `runId`, and
+     keep waiting until the user's verbatim decision returns.
 2. **Audit active workstreams** (check the latest 3–4 messages and linked PR
    watch state of each unsettled workstream):
    - **Planned-but-unstarted work:** an agent stopped at "I will/would do X" or

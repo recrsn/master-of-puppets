@@ -83,7 +83,11 @@ Your scout state file stays as it is.
 
 Start every automatic tick quietly. Run the checks and record the result in
 watch state. If nothing needs reporting, finish without a local recap.
-Send required alerts and requested reports to their recipients.
+Send required alerts and requested reports to their recipients. When reporting
+to a routed or workflow coordinator, emit one alert per domain using an exact
+configured route key (never invent umbrella topics), and use `update` or stay
+quiet for routine all-clear ticks — never send `blocker` for an informational
+green tick.
 Answer direct human questions and escalate an unacknowledged P0 as in section 3.
 
 Use the helper commands below. Consult local `--help` for the installed version.

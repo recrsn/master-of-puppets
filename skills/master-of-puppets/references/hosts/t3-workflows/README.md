@@ -103,18 +103,27 @@ current turn when waiting for a callback.
 | --- | --- |
 | join | Registers the configured route and sends WELCOME once. |
 | update | Optional task and waiting boolean. External waits suppress routine check-ins. |
-| alert | Scout reports topic and priority P0/P1/P2. Route to the configured owner. Escalate unknown routes and P0/P1 to master. Use a stable incident ID for retries. |
-| blocker | Escalate to master. Report an update when unblocked. |
+| alert | Scout reports one alert per domain using an exact configured route key from `rules.routes` (never invent umbrella topics) and priority P0/P1/P2. Route to the configured owner. Escalate unknown routes and P0/P1 to master. Use a stable incident ID for retries. |
+| blocker | Escalate actionable blockers, gaps, or omitted verification context to master — never use `blocker` for routine green/all-clear ticks (use `update` or stay quiet). Report an `update` when unblocked (`idle` is rejected while status is `blocked`). |
 | decision | Request a response from master. A timeout holds the request. |
-| verify | Supply task, full draft head sha and validation evidence. A separate agent checks the requirements. The workflow rechecks PR and policy before returning a verdict. |
+| verify | Supply task, full draft head sha and validation evidence. A separate agent checks the requirements. The workflow rechecks PR and policy before returning a verdict. If diff-only verification fails because unchanged repository context is omitted from the PR diff, do not retry `verify` on the same head sha — send one `blocker` with exact `file:line` citations (or have the governor pin a `context` excerpt on the task). |
 | merge | Supply task and full merge commit sha. Confirm against the host and notify dependent owners. |
 | deploy | Supply task, merge sha and targets, dependencies, risks and timing in note. Batch requests for an operator decision. No release is started. |
 | receipt | Supply task, merge sha and live evidence. Master must confirm the receipt before task completion. |
 | done | Supply task and findings for non-code work. |
 | idle / leave | Standing members idle. Temporary members leave. Check all assigned tasks and any configured checkout. Use the note for the wake condition or completion evidence. |
 
-Master responds to a decision or receipt by run ID. A hold or timeout keeps the
-gate closed. Only confirm a receipt after independently checking the rollout.
+Master (or the local governor acting on its `wait: response` queue) responds to a
+`decision` or `receipt` by run ID. A hold or timeout keeps the gate closed:
+
+- **`receipt`:** independently verify the rollout/job evidence (for example commit
+  or migration digest and deploy job status) and signal `choice: "confirmed"` once
+  verified. When a verified release receipt affects owners on a linked host,
+  forward the verified receipt to the remote owner and remote coordinator/governor.
+- **`decision` (user approval needed):** independently verify the facts, forward to
+  `master` (or the user) with the workflow `runId`, keep the run waiting on
+  `response` until the user's verbatim decision returns, then signal `confirmed` or
+  `hold`.
 
 ```sh
 t3 workflow signal '{"choice":"hold","reason":"Waiting on evidence"}' --run "$RUN" --wait response --id "$RUN:response:$RESPONSE_ID"
@@ -130,12 +139,16 @@ Check that the response step actually completed before assuming delivery.
 t3 workflow start mop-pilot-round --input '{}' --key round-1
 t3 workflow store list mop/pilot/roster --json
 t3 workflow store list mop/pilot/delivery/ --json
+t3 workflow list --json
 t3 workflow list --status paused
 ```
 
 Rounds run every 15 minutes when enabled. One stale interval triggers a check-in
 and another triggers escalation. A check-in never refreshes member activity.
-The governor still investigates silent failures, abandoned waits and paused runs.
+On hosts using the workflow coordinator, the governor replaces coordinator-thread
+liveness checks with `t3 workflow list --json` health checks — catching late
+scheduled rounds (`>15m`), paused runs, uncertain `sending` deliveries, and stale
+`waiting response` runs.
 
 A callback is claimed before sending. An accepted receipt means the host started
 or queued the turn. If a send pauses with a `sending` record, look up its exact

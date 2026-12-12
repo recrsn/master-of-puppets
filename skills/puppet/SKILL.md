@@ -190,7 +190,11 @@ Preserve required checks, branch protections and git hooks.
   keep the PR in draft, address the gaps, validate the corrections, push and
   send a new request. A silent or delayed coordinator never authorizes
   self-verification or marking a draft PR Ready; keep the PR in draft and wait
-  or escalate to the user.
+  or escalate to the user. When using a diff-only workflow verifier and
+  verification fails specifically because unchanged repository context is
+  omitted from the PR diff, do not retry diff-only `verify` on the same head
+  SHA — send one `blocker` with exact `file:line` citations and evidence, and
+  send a brief `update` once unblocked before reporting `idle`.
 - **Deliver the PR once its applicable gates pass.** When using coordinator verification, on
   `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`,
   mark the PR Ready. Handle hosted review findings, CI and merge conflicts.
