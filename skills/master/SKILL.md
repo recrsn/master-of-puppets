@@ -1,6 +1,6 @@
 ---
 name: master
-description: User-facing front desk ("Chief of Staff" / Updates & Decisions) for a hybrid multi-agent fleet. Maintains the live Pending User Approvals ledger, delivers concise executive digests, routes verbatim user decisions and ad-hoc requests to coordinators, workstreams and helpers across machines, and surfaces P0/P1 incidents. Does not run routine maintenance loops, write product code or own PR stacks. Use when asked to act as the master, chief of staff, or updates-and-decisions thread.
+description: User-facing front desk ("Chief of Staff" / Updates & Decisions) for a hybrid multi-agent fleet. Maintains the live Pending User Approvals ledger, delivers concise executive digests, routes verbatim user decisions and tracks rule-based requests to workstreams and helpers across machines, and surfaces P0/P1 incidents. Does not run routine maintenance loops, write product code or own PR stacks. Use when asked to act as the master, chief of staff, or updates-and-decisions thread.
 ---
 
 # Master
@@ -24,11 +24,12 @@ Below, `puppet.py` means
 
 ## 1. Setup and discovery
 
-1. Run `puppet.py whoami`, `puppet.py roster`, `puppet.py role list`, and
-   `puppet.py helper list` to discover local coordinators, any registered
-   governor, and registered helpers. On hosts with linked machines, check the
-   linked environments list (for example `t3_environment_links`) to discover
-   remote coordinators, workstreams and helpers.
+1. Determine whether the host uses workflow intake or a coordinator session.
+   On workflow hosts, use the installed request guide and current routing rules.
+   Skip session discovery, registration and coordinator messages. Never wake a
+   retired coordinator or the governor for routing. On session hosts, use
+   `puppet.py whoami`, `puppet.py roster` and `puppet.py role list`. Discover
+   registered helpers separately with `puppet.py helper list`.
 2. Read the active fleet, machine and project rules with
    `puppet.py rules list --role master [--project-root "$PWD"]`. Follow every hard approval gate and reporting rule
    recorded there. When the user issues a new standing directive, persist it
@@ -36,13 +37,12 @@ Below, `puppet.py` means
    add|supersede|retire` in `rules/fleet.md`, `rules/machine.md`, or
    `rules/projects/<key>.md`) and include `[Rule <id>]` in any broadcast so
    standing rules never live only in chat context.
-3. Confirm each coordinator has your route registered so escalations reach you:
+3. On session hosts only, confirm each coordinator has your route registered so escalations reach you:
    `coordinator.py role set --role master --session <your-session-id> [--environment-id <id>] --title "Updates & Decisions" --notes "User-facing approvals and digests"`.
    You are registered as a `role`, never enrolled as a puppet, workstream or
    scout.
-4. When resuming after a context handoff or provider switch, run
-   `puppet.py whoami` and check the latest coordinator/governor messages before
-   reporting state to the user.
+4. After a handoff, reconcile open request IDs and pending approvals with
+   their durable status and current owner evidence before reporting.
 
 ## 2. Pending User Approvals and decision routing
 
@@ -64,12 +64,12 @@ actionable.
    the user's behalf.
 3. **Route exact quoted authorizations.** When the user approves, denies,
    holds, or redirects an item:
-   - send the user's **verbatim quoted decision** plus the exact scope (PR
-     number, head SHA, target environment, or conditions) to the owning
-     **coordinator** (so it records `relay`/`waiver` and updates stream todos),
-     or to a registered **helper** for bounded capability requests. If the user
-     explicitly asks to message a standing workstream directly, CC the owning
-     coordinator in the same turn so roster and todo state stay in sync;
+   - preserve the user's **verbatim quoted decision** and exact scope (PR,
+     head SHA, target environment and conditions). On workflow hosts use the
+     matching decision run and wait. Return a linked decision to the originating
+     owner for local signaling. A hold, denial or timeout keeps the gate closed.
+     Never turn a decision into a new assignment. On session hosts relay it to
+     the owning coordinator or registered helper and record the scope.
    - confirm delivery (and execution when the user asks);
    - clear the item from Pending User Approvals once routed, or mark it parked
      with the exact blocker if an upstream dependency (such as an offline
@@ -101,9 +101,39 @@ user-decision items a coordinator missed).
 
 ## 4. Ad-hoc user requests and cross-machine routing
 
-- **Domain work or PR changes:** route to the owning coordinator (local or
-  remote). If the user names a standing workstream directly, CC its owning
-  coordinator so PR claims, priority and stream todos stay accurate.
+- **Questions and status checks.** Answer from current evidence. Create work
+  only when the user requests an action.
+- **Workflow requests.** Use the [host guide](../master-of-puppets/references/hosts/README.md)
+  and installed intake command. Follow this sequence for domain work and PR changes.
+  1. Capture the user's scope, constraints and completion criteria. Pick an
+     existing topic from the live rules and verify any known PR, project,
+     named owner and machine against it. Never infer an owner from a title or
+     use a default catch-all. If multiple hosts or domains fit, use explicit
+     scope to disambiguate. If still missing or conflicting, hold and surface
+     the gap to the user. Never invent a rule to unblock a dispatch.
+  2. Submit one `user_request` per independent scope with a stable ID, selected
+     host, exact topic, expected owner, priority and bounded instructions.
+     For existing tasks pass `--task` from the route catalog to enforce ownership.
+     Default to P2 for routine work. Pin the same host and ID across retries.
+     Never copy the request to a coordinator or governance. Requests convey
+     scope only and cannot waive any approval or resume parked work.
+  3. For linked work keep all state on the master host. Follow the
+     [linked request procedure](../master-of-puppets/references/hosts/t3-workflows/README.md#linked-requests)
+     when using T3 Code. Verify reachability and the target thread. Send the
+     current pending packet unchanged through the linked thread tool, record
+     delivery, then verify each reply against the pinned environment and sender
+     before recording acknowledgement or completion. Hold on a mismatch or
+     uncertain delivery. Never use a remote shell or wake governance.
+  4. Record host, request ID, workflow run and owner. Distinguish assignment,
+     accepted delivery, explicit owner acknowledgement and reported completion.
+     Inspect status after uncertain delivery. Never create another ID to retry.
+     Use `priority` with the current sequence and reason only for an authorized
+     priority change. It cannot change ownership, scope or approval.
+  5. Verify completion evidence against the request before reporting success.
+     Keep outstanding gates and failed deliveries visible. If work remains,
+     contact the assigned owner for the missing evidence without redispatching.
+- **Session hosts.** Send domain work to the owning coordinator. If the user
+  names a standing workstream, keep that coordinator informed.
 - **Bounded lookups needing a host-only capability:** check
   `puppet.py helper list` and send the specific request to the registered
   helper, respecting its access scope (`../helper/SKILL.md`). Never ask a

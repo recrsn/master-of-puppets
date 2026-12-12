@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
+  userRequest,
   plan,
   observe,
   cancelReview,
@@ -83,7 +84,7 @@ test("reject changed routes, owner mismatches, parked work and cycles", () => {
   config.tasks.one.after = "two";
   assert.throws(() => validate(config, rules), /cycle/);
 });
-test("one check-in and one escalation, no false heartbeat from observations", () => {
+test("one check-in and a silent audit flag, no false heartbeat from observations", () => {
   const { state, tick, send } = fixture();
   send("update", { waiting: true }, "second");
   send("blocker", {}, "helper");
@@ -93,10 +94,8 @@ test("one check-in and one escalation, no false heartbeat from observations", ()
     ["a"],
   );
   assert.deepEqual(tick(40), []);
-  assert.deepEqual(
-    tick(60).map((x) => x.thread),
-    ["desk"],
-  );
+  assert.deepEqual(tick(60), []);
+  assert.equal(state.members.first.escalated, true);
   assert.deepEqual(tick(90), []);
   assert.equal(state.members.first.at, 1);
 });
@@ -104,6 +103,7 @@ test("scout routes to owner, escalates urgent and respects parked routes", () =>
   const { send, rules } = fixture();
   const alert = (priority) =>
     send("alert", { priority, topic: "ui" }, "observer").out.map((x) => x.thread);
+  assert.deepEqual(alert("P1"), ["b"]);
   assert.deepEqual(alert("P2"), ["b"]);
   assert.deepEqual(alert("P0"), ["b", "desk"]);
   rules.parked.push("second");
@@ -269,4 +269,183 @@ test("review context reads a bounded range at the head, never the working file",
   await assert.rejects(sourceContext(cwd, head, []), /context/);
   await assert.rejects(sourceContext(cwd, head, Array(9).fill(range)), /context/);
   await assert.rejects(sourceContext(cwd, "HEAD", range), /context/);
+});
+
+test("governance cannot be a delivery target", () => {
+  const { config, rules } = fixture();
+  for (const governor of ["desk", "a", "c"])
+    assert.throws(() => validate({ ...config, governor }, rules));
+});
+test("blockers stay in the audit record unless directed to an owner", () => {
+  const { send, state } = fixture();
+  assert.deepEqual(send("blocker").out, []);
+  assert.equal(state.members.first.status, "blocked");
+  assert.deepEqual(
+    send("blocker", { topic: "ui" }).out.map((x) => x.thread),
+    ["b"],
+  );
+  assert.throws(() => send("blocker", { topic: "unknown" }), /owner/);
+});
+test("linked decisions and batches use one local handoff and keep confirmation gates", () => {
+  const { config, rules, send, state } = fixture();
+  config.governor = "audit";
+  config.masterEnvironment = "remote";
+  const p = { task: "one", sha };
+  const decision = send("decision");
+  assert.ok(decision.decision);
+  assert.ok(!send("merge", p).out.some((x) => x.thread === "desk"));
+  send("deploy", p);
+  const release = batch(config, rules, state, 60001);
+  const receipt = send("receipt", p);
+  assert.ok(receipt.confirm);
+  for (const out of [decision.out, release, receipt.out]) {
+    assert.equal(out.length, 1);
+    assert.equal(out[0].thread, "a");
+    assert.match(out[0].text, /master desk in environment remote/);
+  }
+});
+
+function intake() {
+  const f = fixture();
+  const submit = (kind, fields = {}) =>
+    userRequest(
+      f.config,
+      f.rules,
+      f.state,
+      {
+        id: "request-1",
+        kind,
+        thread: ["ack", "complete"].includes(kind) ? "b" : "desk",
+        note: "test evidence",
+        ...(kind === "user_request" ? { topic: "ui", priority: "P2", owner: "second" } : {}),
+        ...fields,
+      },
+      123,
+      "run-" + kind,
+    );
+  return { ...f, submit };
+}
+
+test("requests fail closed without a matching live owner and a master sender", () => {
+  const { submit, rules, state } = intake();
+  for (const fields of [
+    { topic: "unknown" },
+    { task: "one" },
+    { task: "unknown" },
+    { owner: "first" },
+    { thread: "c" },
+    { thread: "a" },
+    { id: "constructor" },
+    { note: " " },
+    { priority: "P3" },
+  ])
+    assert.throws(() => submit("user_request", fields));
+  rules.parked.push("second");
+  assert.throws(() => submit("user_request"), /unavailable/);
+  rules.parked = [];
+  for (const status of ["left", "blocked"]) {
+    state.members.second.status = status;
+    assert.throws(() => submit("user_request"));
+  }
+  delete state.members.second;
+  assert.throws(() => submit("user_request"));
+  assert.equal(state.requests, undefined);
+});
+test("one dispatch per request, pinned owner, priority sequence and gated completion", () => {
+  const { submit, send, rules, state } = intake();
+  state.tasks.two = { done: "independent work complete" };
+  state.members.second.status = "idle";
+  const sent = submit("user_request");
+  assert.equal(sent.status, "assigned");
+  assert.deepEqual(
+    sent.out.map((m) => m.thread),
+    ["b"],
+  );
+  assert.equal(state.members.second.status, "active");
+  assert.deepEqual(submit("user_request").out, []);
+  assert.throws(() => submit("user_request", { note: "different work" }), /bound/);
+  assert.throws(() => submit("complete"), /Acknowledge/);
+  assert.equal(send("idle", { clean: true }, "second").status, "blocked");
+  rules.routes.ui = "first";
+  rules.revision = "r2";
+  assert.throws(() => submit("ack", { thread: "a" }));
+  assert.throws(() => submit("priority", { thread: "b", priority: "P0", sequence: 1 }));
+  const change = submit("priority", { sequence: 1, priority: "P1" });
+  assert.equal(change.out[0].thread, "b");
+  assert.equal(change.sequence, 2);
+  assert.throws(() => submit("priority", { sequence: 1, priority: "P0" }));
+  assert.deepEqual(submit("ack").out, []);
+  assert.throws(() => submit("complete", { thread: "desk" }));
+  assert.throws(() => submit("complete", { note: " " }));
+  const done = submit("complete");
+  assert.equal(done.out[0].thread, "desk");
+  assert.equal(state.requests["request-1"].revision, "r1");
+  assert.equal(state.requests["request-1"].evidence, "test evidence");
+  assert.throws(() => submit("complete"));
+  assert.throws(() => submit("priority", { sequence: 2, priority: "P0" }));
+  assert.equal(send("idle", { clean: true }, "second").status, "recorded");
+});
+function linkedIntake() {
+  const f = intake();
+  f.config.linkedHosts = { build: { environmentId: "build-env", governor: "remote-audit" } };
+  f.rules.linked = {
+    build: {
+      environmentId: "build-env",
+      revision: "remote-v1",
+      routes: { ui: "second" },
+      parked: [],
+      owners: { second: { thread: "remote-b", status: "idle", tasks: ["two"] } },
+    },
+  };
+  const send = (kind, fields = {}) => f.submit(kind, { host: "build", thread: "desk", ...fields });
+  const receipt = (kind, id, fields = {}) =>
+    send(kind, {
+      sender: "remote-b",
+      environment: "build-env",
+      messageId: id,
+      sequence: 1,
+      ...fields,
+    });
+  return { ...f, send, receipt };
+}
+test("linked packets stay pending until accepted, owner replies are scoped to the pinned route", () => {
+  const { send, receipt, state, submit } = linkedIntake();
+  const r = send("user_request", { task: "two" });
+  assert.deepEqual(r.out, []);
+  assert.equal(r.packet.environmentId, "build-env");
+  assert.equal(r.packet.threadId, "remote-b");
+  assert.equal(r.packet.mode, "queue");
+  assert.equal(r.packet.clientRequestId, state.requests["request-1"].pending.clientRequestId);
+  assert.equal(send("user_request", { task: "two" }).status, "duplicate");
+  assert.throws(() => submit("user_request", { task: "two" }), /host/);
+  assert.throws(() => receipt("ack", "in"), /delivery/);
+  assert.throws(() => receipt("delivered", "out", { sequence: 2 }));
+  assert.throws(() => receipt("delivered", "out", { sender: "other" }));
+  receipt("delivered", "out");
+  assert.throws(() => receipt("ack", "out"));
+  assert.throws(() => receipt("ack", "in", { environment: "wrong" }));
+  assert.throws(() => receipt("ack", "in", { thread: "remote-b" }));
+  assert.equal(receipt("ack", "in").status, "acknowledged");
+  const update = send("priority", { sequence: 1, priority: "P1" });
+  assert.equal(update.packet.threadId, "remote-b");
+  assert.deepEqual(update.out, []);
+  receipt("delivered", "out2", { sequence: 2 });
+  assert.throws(() => receipt("complete", "in"));
+  assert.deepEqual(receipt("complete", "end").out, []);
+  assert.equal(state.requests["request-1"].status, "completed");
+  assert.equal(state.requests["request-1"].pending, undefined);
+});
+test("linked assignment rejects unknown environments, held owners, conflicting tasks and governance", () => {
+  const { config, rules, send } = linkedIntake();
+  assert.throws(() => send("user_request", { host: "other" }));
+  assert.throws(() => send("user_request", { task: "one" }));
+  const c = rules.linked.build;
+  c.parked = ["second"];
+  assert.throws(() => send("user_request"));
+  c.parked = [];
+  c.owners.second.thread = "remote-audit";
+  assert.throws(() => send("user_request"));
+  c.owners.second.thread = "remote-b";
+  config.linkedHosts.build.environmentId = "different";
+  assert.throws(() => send("user_request"));
 });

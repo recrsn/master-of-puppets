@@ -5,10 +5,12 @@
 Inside T3 Code, if `~/.t3/workflows/mop/ROUTE.md` exists, read it before
 enrollment, reporting, dispatch or health checks. It selects the local workflow
 and supersedes coordinator thread messages, fallback tells, heartbeat checks
-and coordinator restarts throughout the skills. Use local governance for missing
-routes or failed intake. Keep holds, approvals, watches and leases in force.
+and coordinator restarts throughout the skills. Governance audits silently on schedule. Never wake it
+for activity or use it as a delivery destination. Route actionable reports to
+owners and unresolved decisions or missing routes to the master. Keep holds, approvals, watches and leases in force.
 Do not start a second coordinator or wake paused work.
 
+For master dispatch and owner replies, read [user requests](t3-workflows/README.md#user-requests).
 For installation, read the [workflow coordinator guide](t3-workflows/README.md).
 
 Read this when your host is T3 Code ([README.md](README.md) tells you how to

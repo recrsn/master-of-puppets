@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { promisify } from "node:util";
 import {
+  userRequest,
   reconcile,
   cleanCheckout,
   sourceContext,
@@ -21,7 +22,12 @@ const config = JSON.parse(readFileSync(configPath, "utf8"));
 // Read additions at step boundaries, without reloading running definitions.
 function liveConfig() {
   const next = JSON.parse(readFileSync(configPath, "utf8"));
-  if (next.space !== config.space || next.master !== config.master)
+  if (
+    next.space !== config.space ||
+    next.master !== config.master ||
+    next.masterEnvironment !== config.masterEnvironment ||
+    next.governor !== config.governor
+  )
     throw new Error("Reload the workflow after a namespace or master handoff");
   return next;
 }
@@ -70,6 +76,8 @@ function notify(label, messages, runId) {
         label + "-" + i,
         json,
         Effect.gen(function* () {
+          if (message.thread === config.governor)
+            return yield* Effect.fail("Governance is audit-only");
           const record = entry(key);
           const prior = yield* store.transaction(
             Effect.gen(function* () {
@@ -149,7 +157,7 @@ const event = Schema.Struct({
 workflow(
   name,
   {
-    version: 1,
+    version: 3,
     payload: event,
     resumeAfter: [],
     onEnd: (e, end) => {
@@ -316,7 +324,7 @@ workflow(
 workflow(
   name + "-round",
   {
-    version: 1,
+    version: 2,
     payload: Schema.Struct({ scheduledAt: text }),
     resumeAfter: [],
     triggers: config.schedule === true ? [T3.every("15 minutes")] : [],
@@ -331,5 +339,53 @@ workflow(
     );
     yield* notify("check", result.out, run.id);
     return { notifications: result.out.length };
+  }),
+);
+
+workflow(
+  name + "-requests",
+  {
+    version: 2,
+    payload: Schema.Struct({
+      kind: Schema.String,
+      id: Schema.String,
+      thread: Schema.String,
+      topic: text,
+      owner: text,
+      task: text,
+      priority: text,
+      note: Schema.String,
+      sequence: Schema.optionalKey(Schema.Number),
+      host: text,
+      sender: text,
+      environment: text,
+      messageId: text,
+    }),
+    resumeAfter: [],
+  },
+  Effect.fn(function* (e, run) {
+    const result = yield* step(
+      "request",
+      json,
+      commit("request-events/" + run.id, run.id, (state, policy, now, active) => {
+        const next = structuredClone(state);
+        try {
+          const change = userRequest(active, policy, next, e, now, run.id);
+          Object.assign(state, next);
+          return { ...change, event: e };
+        } catch (error) {
+          return { status: "rejected", reason: error.message, out: [] };
+        }
+      }),
+    );
+    yield* notify("request", result.out, run.id);
+    return {
+      status: result.status,
+      reason: result.reason ?? null,
+      owner: result.owner ?? null,
+      sequence: result.sequence ?? null,
+      dispatch: result.dispatch ?? null,
+      packet: result.packet ?? null,
+    };
   }),
 );

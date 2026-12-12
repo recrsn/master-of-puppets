@@ -83,16 +83,11 @@ Run each pass quietly and systematically:
      coordinator ([t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)),
      replace coordinator-thread liveness checks with `t3 workflow list --json`
      health checks (late scheduled rounds `>15m`, paused runs, uncertain
-     `sending` deliveries, stale `waiting response` runs). For `wait: response`
-     runs, independently verify `receipt` waits and signal `confirmed` once
-     verified (forwarding cross-host release receipts to affected remote owners
-     and their coordinator/governor); for `decision` waits requiring user
-     approval, verify facts, forward to `master` with the workflow `runId`, and
-     keep waiting until the user's verbatim decision returns. When a member
-     raises a `blocker` because a diff-only workflow verifier lacked unchanged
-     repository context, pin the needed `context` excerpt(s) on the task or
-     delegate a separate read-only verifier rather than self-verifying PR code
-     in the governor thread. Because no local coordinator thread watches the
+     `sending` deliveries, stale `waiting response` runs). Stay silent during normal operation. Inspect
+     the roster, unresolved blockers, missed check-ins and delivery history on
+     the scheduled audit. Intervene only on a confirmed gap that the responsible
+     owner cannot resolve. Never subscribe to activity, act as the master queue,
+     or duplicate a pending decision or receipt. Because no local coordinator thread watches the
      governor on a workflow-coordinator host, keep a strictly **same-machine**
      liveness check on the local governance thread (`>= 3` empty completions →
      `freshContext: true` recovery; `> 30m` hung run → interrupt and resume;
