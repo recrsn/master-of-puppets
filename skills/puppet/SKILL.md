@@ -210,16 +210,20 @@ Preserve required checks, branch protections and git hooks.
     push and validate the revised head, then request verification again.
     Always anchor any delta `VERIFY REQUEST` at the last `VERIFIED` head SHA,
     never an unverified intermediate push.
-  - Keep auto-merge off when a user hold or project gate requires manual
-    clearance. When work or a PR is blocked on user action (for example expired
+  - Keep auto-merge off when a user hold, upstream dependency, or project gate
+    requires manual clearance or ordering. Never hold or return a PR to draft
+    solely because it is waiting on a prerequisite PR, rollout drain, or
+    external dependency — once required draft verification passes, mark it
+    Ready for review with auto-merge off so hosted review can run in parallel.
+    When work or a PR is blocked on user action (for example expired
     credentials/auth, approving accepted-risk review threads, or a design
     choice), check `puppet.py helper list` when a registered helper can resolve
     it, otherwise send `BLOCKED` to your coordinator so it can surface the
     request and end the turn cleanly — do not repeat the question locally or
     leave a turn hung waiting on an interactive user-input prompt (such as
-    `ask_question`). When a PR is paused or held waiting on a
-    prerequisite PR or user decision with no automated progress possible,
-    return it to draft if needed and stop watching it (e.g.
+    `ask_question`). Once hosted review is settled or when a PR is paused or
+    held waiting on a prerequisite PR or user decision with no automated
+    progress possible, keep auto-merge off and stop watching it (e.g.
     `unwatch_pull_request`) to avoid no-op watch churn, then re-watch when
     resuming. Escalate steps beyond standing authority under the
     [approval rules](../master-of-puppets/references/rules.md).

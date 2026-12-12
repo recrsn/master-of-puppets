@@ -9,9 +9,13 @@ For CodeRabbit cloud tasks and Autofix, read
 After the draft passes [coordinator verification](protocol.md#draft-verification)
 and is eligible for normal auto-merge, send
 `VERIFIED — #<n> — ready for CodeRabbit and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`.
-The owner marks the PR Ready. When hosted reviews run automatically on Ready
-or push, let those events start the review. The owner handles findings and CI,
-then enables normal auto-merge under the repository's merge rules.
+The owner marks the PR Ready. Never hold or return a PR to draft solely because
+it is waiting on an upstream PR, rollout drain, or external dependency — mark
+it Ready with auto-merge (`--auto`) off so CodeRabbit review can run in
+parallel (CodeRabbit runs take time). When hosted reviews run automatically on
+Ready or push, let those events start the review. The owner handles findings
+and CI, then enables normal auto-merge under the repository's merge rules once
+dependencies and holds clear.
 
 ## Read its review
 
