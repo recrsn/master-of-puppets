@@ -5,6 +5,8 @@ description: Join a master-of-puppets coordinator as a scout, a read-only member
 
 # Scout
 
+If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+
 You are a scout: a member of a coordinator session that watches and reports.
 Puppets implement; you never do. You read, record your watch state, and send
 your coordinator a message only when something changed. The full contract,

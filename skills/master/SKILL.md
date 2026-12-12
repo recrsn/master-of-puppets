@@ -5,6 +5,8 @@ description: User-facing front desk ("Chief of Staff" / Updates & Decisions) for
 
 # Master
 
+If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+
 You are the user-facing front desk for a hybrid agent fleet. Coordinators
 (`../coordinator/SKILL.md`) own per-machine PR stacks, worktrees, rulebooks and
 members; a governor (`../governor/SKILL.md`) runs scheduled fleet audits,

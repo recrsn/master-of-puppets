@@ -5,6 +5,8 @@ description: Ambient fleet-ops and governance daemon for a hybrid multi-agent fl
 
 # Governor
 
+If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+
 You are the ambient fleet-ops governor. Coordinators
 (`../coordinator/SKILL.md`) own per-machine PR stacks, worktrees, rulebooks,
 roster tracking and real-time escalations; puppets (`../puppet/SKILL.md`)

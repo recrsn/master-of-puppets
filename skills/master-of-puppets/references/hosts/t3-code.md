@@ -1,5 +1,16 @@
 # T3 Code
 
+## Check local routing first
+
+Inside T3 Code, if `~/.t3/workflows/mop/ROUTE.md` exists, read it before
+enrollment, reporting, dispatch or health checks. It selects the local workflow
+and supersedes coordinator thread messages, fallback tells, heartbeat checks
+and coordinator restarts throughout the skills. Use local governance for missing
+routes or failed intake. Keep holds, approvals, watches and leases in force.
+Do not start a second coordinator or wake paused work.
+
+For installation, read the [workflow coordinator guide](t3-workflows/README.md).
+
 Read this when your host is T3 Code ([README.md](README.md) tells you how to
 find your host). T3 Code runs Claude, Codex and other providers, for example
 Antigravity ACP (Gemini models). All get the T3 tools, but the prefix and the

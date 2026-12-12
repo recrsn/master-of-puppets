@@ -5,6 +5,8 @@ description: Entry point and shared core for the master-of-puppets multi-agent s
 
 # Master of puppets
 
+If you use T3 Code, read [host routing](references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+
 `master-of-puppets` is a suite of role-specific skills for coordinating coding
 agents on one machine or across linked machines. It supports both a simple
 single-coordinator setup and a hybrid fleet model:

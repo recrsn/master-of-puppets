@@ -5,6 +5,8 @@ description: Coordinate agent sessions on one machine, drive PR stacks to merge,
 
 # Coordinator
 
+If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+
 The coordinator drives the work of many sessions to completion. Its main job is
 to take PR stacks to MERGED, through watchers, a scheduled heartbeat round that
 also checks on members, and short directions to members. A coordinator does not
