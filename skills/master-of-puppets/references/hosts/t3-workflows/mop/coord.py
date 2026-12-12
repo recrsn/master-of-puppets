@@ -31,7 +31,10 @@ def start_and_wait(config, workflow, key, payload, wait=False):
                 break
             time.sleep(delay)
             run = t3(config, "show", run["runId"])["run"]
-    return {"runId": run["runId"], "status": run["status"], "result": run.get("result")}
+    out = {"runId": run["runId"], "status": run["status"], "result": run.get("result")}
+    if run.get("detail") and run["status"] != "completed":
+        out["detail"] = run["detail"]
+    return out
 
 
 def main():
@@ -65,7 +68,11 @@ def main():
     s_rule.add_argument("op", choices=["add", "remove"])
     s_rule.add_argument("id")
     s_rule.add_argument("--match", default=None)
-    s_rule.add_argument("--target", default=None)
+    s_rule.add_argument(
+        "--target",
+        default=None,
+        help="Target route: 'master' or a registered puppet name (not an action name)",
+    )
     s_rule.add_argument("--severity", choices=["P0", "P1", "P2"], default=None)
     s_rule.add_argument("--priority", type=int, default=None)
 
@@ -143,6 +150,15 @@ def main():
         if a.op == "add":
             if not a.match or not a.target:
                 raise SystemExit("rule add requires --match and --target")
+            if a.target != "master":
+                path = "mop/" + cfg["space"] + "/state"
+                rows = t3(cfg, "store", "list", path)
+                state = next((r["value"] for r in rows if r["key"] == path), {"puppets": {}})
+                puppets = state.get("puppets") if isinstance(state, dict) else {}
+                if a.target not in (puppets or {}):
+                    raise SystemExit(
+                        f"rule add: --target {a.target!r} must be 'master' or a registered puppet name"
+                    )
             payload["match"] = a.match
             payload["target"] = a.target
             if a.severity:

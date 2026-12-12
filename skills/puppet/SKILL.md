@@ -199,6 +199,10 @@ Preserve required checks, branch protections and git hooks.
   `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`,
   mark the PR Ready. Handle hosted review findings, CI and merge conflicts.
   Enable normal auto-merge yourself when the applicable gates allow it.
+  Never hold a turn open with chained in-run timers while waiting on
+  verification, CI, or deploys — end the turn cleanly so queued `VERIFIED`
+  verdicts and PR notifications deliver promptly, and never enable normal
+  auto-merge before actually receiving the `VERIFIED` verdict in a turn.
   Use the configured method, or omit the method for a merge queue. If your
   setup uses CodeRabbit, see [the reviewer guidance](../master-of-puppets/references/coderabbit.md).
   - Keep ownership through routine follow-up pushes. A review fix, CI repair

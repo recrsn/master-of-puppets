@@ -500,3 +500,55 @@ test("local environment sentinels and local host ID normalize to undefined; targ
   const prompt = buildDecisionPrompt(config, state, { from: "master", message: "hi" });
   assert.doesNotMatch(prompt, /"environment":"local"/);
 });
+
+test("coord.py surfaces detail on non-completed runs and rejects unknown rule add targets before starting workflow", () => {
+  const out = execFileSync(
+    "python3",
+    [
+      "-c",
+      `
+import importlib.util, json, pathlib, sys
+spec = importlib.util.spec_from_file_location("coord", "mop/coord.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+# 1) start_and_wait includes detail when paused, omits when completed
+calls = []
+def fake_t3(cfg, *args):
+    calls.append(args)
+    if args[0] == "start":
+        return {"run": {"runId": "r1", "status": "paused", "result": None, "detail": "boom"}}
+    return {}
+mod.t3 = fake_t3
+paused = mod.start_and_wait({}, "mop-demo", "k1", {}, wait=True)
+assert paused == {"runId": "r1", "status": "paused", "result": None, "detail": "boom"}, paused
+
+def fake_t3_ok(cfg, *args):
+    return {"run": {"runId": "r2", "status": "completed", "result": {"ok": True}, "detail": "done"}}
+mod.t3 = fake_t3_ok
+ok = mod.start_and_wait({}, "mop-demo", "k2", {}, wait=True)
+assert ok == {"runId": "r2", "status": "completed", "result": {"ok": True}}, ok
+
+# 2) rule add with invalid target fails before starting workflow
+started = []
+def fake_t3_rule(cfg, *args):
+    if args[:2] == ("store", "list"):
+        return [{"key": "mop/demo/state", "value": {"puppets": {"ui": {}}}}]
+    started.append(args)
+    return {"run": {"runId": "r3", "status": "completed", "result": {}}}
+mod.load_config = lambda: {"space": "demo"}
+mod.t3 = fake_t3_rule
+sys.argv = ["coord.py", "rule", "add", "r-bad", "--match", "x", "--target", "verify_pr"]
+try:
+    mod.main()
+    raise AssertionError("expected SystemExit")
+except SystemExit as exc:
+    assert "must be 'master' or a registered puppet name" in str(exc), exc
+assert started == [], started
+print("OK")
+`,
+    ],
+    { cwd: new URL(".", import.meta.url), encoding: "utf8" },
+  );
+  assert.equal(out.trim(), "OK");
+});

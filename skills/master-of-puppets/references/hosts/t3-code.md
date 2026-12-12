@@ -42,10 +42,13 @@ PR watch notifications and “Background activity updated” messages can arrive
 as user turns. Inspect the result and take any required action. A command
 starting or finishing, or a check on an unchanged PR, needs no progress
 message or local recap. Report material changes under your role's reporting rules.
-When a PR watch is active on your thread, do not chain in-run `schedule` timers
-or keep a single reactive turn open indefinitely: queued PR-watch notifications
-cannot run while a turn stays open. End the turn cleanly and use `schedule_task`
-or let PR-watch and coordinator messages wake a fresh turn.
+Do not chain in-run `schedule` timers or keep a single reactive turn open
+indefinitely while waiting on multi-minute async work (PR checks, coordinator
+verification, CI, deploys, or cleanup): queued PR-watch notifications and
+coordinator verdicts cannot run while a turn stays open and may be superseded
+or delayed. End the turn cleanly and let PR-watch or coordinator messages wake
+a fresh turn (or use a one-shot `schedule_task` only when no event will wake
+the thread).
 
 After an uneventful scheduled round, no-op PR-watch wake, or no-reply-needed
 rule broadcast, finish with an empty final response.
