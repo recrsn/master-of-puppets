@@ -13,6 +13,7 @@ choose one of 5 actions, and executes it deterministically.
 3. **Goal / WS / Scout launch op** → directly start the thread (`t3 thread start` locally, or linked `t3_thread_launch` via MCP), register the new puppet and its topics in live state, and notify Master so `ROUTING.md` stays up to date.
 4. **Scout alert** → send to the domain WS / Goal; also notify Master for high severity (`P0` or per `ROUTING.md`) or when no active owner exists.
 5. **PR ready by WS / Goal** → start the configured verifier subagent (`T3.agent` with full repo/PR access and your configured provider/model) and return the verdict and findings to the requesting Goal / WS.
+6. **Deploy request & deployment watch** → route deploy watches to an active watcher scout configured in `ROUTING.md` / roster; notify Master for deploy requests (release decision/approval) or when no active watcher scout is available.
 
 Governance stays a **passive auditor**: the coordinator refuses any delivery to `governor`.
 

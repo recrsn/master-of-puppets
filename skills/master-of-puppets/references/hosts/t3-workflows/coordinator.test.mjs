@@ -304,6 +304,81 @@ test("case 5: verify_pr validates https PR URL and resolves requester thread", (
   );
 });
 
+test("case 6: deployment_watch routes to active watcher scout or escalates to master", () => {
+  const { config, state } = fixture();
+
+  // Deploy request with active watcher scout -> notifies both watcher scout and Master
+  const deployReq = planExecution(
+    config,
+    state,
+    { from: "billing", message: "Deploy request for PR #99 at abc123" },
+    {
+      action: "deployment_watch",
+      targetPuppet: "watch",
+      notifyMaster: true,
+      summary: "Deploy request for PR #99 at abc123",
+    },
+  );
+  assert.equal(deployReq.kind, "deployment_watch");
+  assert.deepEqual(
+    deployReq.deliveries.map((d) => d.thread),
+    ["thread-scout", "master-thread"],
+  );
+
+  // Active watcher scout in roster (watch-only)
+  const routed = planExecution(
+    config,
+    state,
+    { from: "billing", message: "Watch prod deploy for commit abc123" },
+    { action: "deployment_watch", targetPuppet: "watch", summary: "Watch prod deploy for commit abc123" },
+  );
+  assert.equal(routed.kind, "deployment_watch");
+  assert.deepEqual(
+    routed.deliveries.map((d) => d.thread),
+    ["thread-scout"],
+  );
+
+  // Active watcher scout from ROUTING.md on linked environment
+  const linked = planExecution(
+    config,
+    state,
+    { from: "billing", message: "Watch EU rollout" },
+    {
+      action: "deployment_watch",
+      targetPuppet: "release-watch",
+      targetThread: "thread-rel-scout",
+      targetEnvironment: "env-linux",
+      summary: "Watch EU rollout",
+    },
+  );
+  assert.equal(linked.kind, "deployment_watch");
+  assert.equal(linked.deliveries[0].thread, "thread-rel-scout");
+  assert.equal(linked.deliveries[0].environment, "env-linux");
+
+  // Parked watcher scout -> escalates to Master
+  const parked = mutateState(config, state, { kind: "park_puppet", name: "watch" }).state;
+  const escalatedParked = planExecution(
+    config,
+    parked,
+    { from: "billing", message: "Watch prod deploy" },
+    { action: "deployment_watch", targetPuppet: "watch", summary: "Watch prod deploy" },
+  );
+  assert.equal(escalatedParked.kind, "escalate_master");
+  assert.equal(escalatedParked.deliveries[0].thread, "master-thread");
+  assert.match(escalatedParked.deliveries[0].text, /parked/);
+
+  // No watcher scout configured -> escalates to Master
+  const escalatedMissing = planExecution(
+    config,
+    state,
+    { from: "billing", message: "Watch prod deploy" },
+    { action: "deployment_watch", summary: "Watch prod deploy" },
+  );
+  assert.equal(escalatedMissing.kind, "escalate_master");
+  assert.equal(escalatedMissing.deliveries[0].thread, "master-thread");
+  assert.match(escalatedMissing.deliveries[0].text, /no active watcher scout/);
+});
+
 test("coord.py compiles cleanly", () => {
   execFileSync("python3", ["-m", "py_compile", "mop/coord.py"], {
     cwd: new URL(".", import.meta.url),

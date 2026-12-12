@@ -223,6 +223,7 @@ const decisionSchema = Schema.Struct({
     "launch_thread",
     "scout_alert",
     "verify_pr",
+    "deployment_watch",
     "update_puppet",
     "noop",
   ]),
