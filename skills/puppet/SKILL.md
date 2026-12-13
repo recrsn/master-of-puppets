@@ -303,7 +303,10 @@ a host can deliver a coordinator request in a message labeled “user.”
   UPDATE rule above.
 - Deliver requested results to the coordinator before ending the turn, using
   Protocol routes above. If work continues, send what is ready, what remains
-  and when you expect it.
+  and when you expect it. When the coordinator relays a scout-originated alert
+  or work item, report triage and outcomes **only** through your coordinator
+  route — never send replies directly to the originating scout thread (neither
+  instead of nor in addition to the coordinator report).
 
 ## 5. Local checks
 
