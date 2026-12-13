@@ -75,7 +75,7 @@ export function validateConfig(config) {
       model: config.decisionModel?.model ?? "claude-haiku-5-5",
       options:
         config.decisionModel?.options ?? (config.decisionModel ? undefined : { effort: "low" }),
-      timeout: config.decisionModel?.timeout ?? "2 minutes",
+      timeout: config.decisionModel?.timeout ?? "5 minutes",
       limit:
         Number.isInteger(config.decisionModel?.limit) && config.decisionModel.limit > 0
           ? config.decisionModel.limit

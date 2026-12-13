@@ -83,7 +83,8 @@ Run each pass quietly and systematically:
      coordinator ([t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)),
      replace coordinator-thread liveness checks with `t3 workflow list --json`
      health checks (paused runs, uncertain `sending` deliveries, or failed/stalled
-     escalations). Stay silent during normal operation. Inspect
+     escalations) and check/flush pending Master outbox items (`coord.py outbox
+     list` / `flush`) when the Master host is reachable. Stay silent during normal operation. Inspect
      the roster, unresolved blockers, missed check-ins and delivery history on
      the scheduled audit. Intervene only on a confirmed gap that the responsible
      owner cannot resolve. Never subscribe to activity, act as the master queue,

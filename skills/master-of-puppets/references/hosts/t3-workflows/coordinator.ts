@@ -378,14 +378,22 @@ workflow(
     );
 
     const { cfg, state, routing } = loaded;
+    const decideLimit =
+      Number.isInteger(cfg.decisionModel?.limit) && cfg.decisionModel.limit > 0
+        ? cfg.decisionModel.limit
+        : 2;
+    const decideTimeout =
+      cfg.decisionModel?.timeout && cfg.decisionModel.timeout !== "2 minutes"
+        ? cfg.decisionModel.timeout
+        : "5 minutes";
     const decision = yield* within(
       name + "-deciders",
-      { limit: cfg.decisionModel.limit },
+      { limit: decideLimit },
       agent("decide", {
         project: cfg.project,
         ...modelSpec(cfg.decisionModel),
         runtimeMode: "approval-required",
-        timeout: cfg.decisionModel.timeout,
+        timeout: decideTimeout,
         brief: buildDecisionPrompt(cfg, state, incoming, routing.text, routing.path),
         returns: decisionSchema,
       }),
@@ -596,7 +604,11 @@ workflow(
         }),
       );
       if (!item || item.status !== "pending") continue;
-      const targetEnv = normalizeEnvironment(item.environment, cfg.environment);
+      const targetThread = cfg.master.thread || item.thread;
+      const targetEnv = normalizeEnvironment(
+        cfg.master.environment ?? item.environment,
+        cfg.environment,
+      );
       if (targetEnv) {
         const sent = yield* agent("flush-" + i, {
           project: cfg.project,
@@ -607,7 +619,7 @@ workflow(
             "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
             JSON.stringify({
               environmentId: targetEnv,
-              threadId: item.thread,
+              threadId: targetThread,
               mode: "auto",
               clientRequestId: item.clientRequestId,
               message: item.text,
