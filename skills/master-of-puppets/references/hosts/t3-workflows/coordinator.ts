@@ -363,7 +363,7 @@ workflow(
   {
     version: 4,
     payload: incomingSchema,
-    resumeAfter: [],
+    resumeAfter: ["30 seconds", "2 minutes"],
   },
   Effect.fn(function* (incoming, run) {
     const loaded = yield* step(
@@ -378,14 +378,18 @@ workflow(
     );
 
     const { cfg, state, routing } = loaded;
-    const decision = yield* agent("decide", {
-      project: cfg.project,
-      ...modelSpec(cfg.decisionModel),
-      runtimeMode: "approval-required",
-      timeout: "5 minutes",
-      brief: buildDecisionPrompt(cfg, state, incoming, routing.text, routing.path),
-      returns: decisionSchema,
-    });
+    const decision = yield* within(
+      name + "-deciders",
+      { limit: cfg.decisionModel.limit },
+      agent("decide", {
+        project: cfg.project,
+        ...modelSpec(cfg.decisionModel),
+        runtimeMode: "approval-required",
+        timeout: cfg.decisionModel.timeout,
+        brief: buildDecisionPrompt(cfg, state, incoming, routing.text, routing.path),
+        returns: decisionSchema,
+      }),
+    );
 
     const plan = yield* step(
       "plan",

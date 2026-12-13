@@ -69,10 +69,17 @@ export function validateConfig(config) {
     routingFile: config.routingFile ?? config.rulesFile,
     governor: config.governor,
     master: { thread: masterThread, ...(masterEnv ? { environment: masterEnv } : {}) },
-    decisionModel: config.decisionModel ?? {
-      instanceId: "claudeAgent",
-      model: "claude-haiku-5-5",
-      options: { effort: "low" },
+    decisionModel: {
+      instanceId:
+        config.decisionModel?.instanceId ?? (config.decisionModel ? undefined : "claudeAgent"),
+      model: config.decisionModel?.model ?? "claude-haiku-5-5",
+      options:
+        config.decisionModel?.options ?? (config.decisionModel ? undefined : { effort: "low" }),
+      timeout: config.decisionModel?.timeout ?? "2 minutes",
+      limit:
+        Number.isInteger(config.decisionModel?.limit) && config.decisionModel.limit > 0
+          ? config.decisionModel.limit
+          : 2,
     },
     verifier: {
       project: config.verifier?.project ?? config.project,

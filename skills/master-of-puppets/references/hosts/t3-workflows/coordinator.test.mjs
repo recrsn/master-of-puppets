@@ -618,3 +618,28 @@ test("master outbox helpers identify remote master and build validated outbox it
   assert.equal(outboxKey(item.id), "outbox/master/" + item.id);
   assert.throws(() => outboxKey("../escape"), /Invalid outbox item ID/);
 });
+
+test("decisionModel defaults bound concurrency and timeout; coordinator.ts pools decide and sets auto-resume", async () => {
+  const defaultCfg = validateConfig({
+    space: "demo",
+    project: "/example/repo",
+    master: "master-thread",
+  });
+  assert.equal(defaultCfg.decisionModel.limit, 2);
+  assert.equal(defaultCfg.decisionModel.timeout, "2 minutes");
+
+  const customCfg = validateConfig({
+    space: "demo",
+    project: "/example/repo",
+    master: "master-thread",
+    decisionModel: { model: "claude-haiku-5-5", limit: 3, timeout: "90 seconds" },
+  });
+  assert.equal(customCfg.decisionModel.limit, 3);
+  assert.equal(customCfg.decisionModel.timeout, "90 seconds");
+
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /within\(\s*name \+ "-deciders",\s*\{\s*limit:\s*cfg\.decisionModel\.limit\s*\}/);
+  assert.match(src, /timeout:\s*cfg\.decisionModel\.timeout/);
+  assert.match(src, /resumeAfter:\s*\["30 seconds",\s*"2 minutes"\]/);
+});
