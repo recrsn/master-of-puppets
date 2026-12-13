@@ -395,7 +395,7 @@ test("linked relay advances to a fresh agent step key on workflow resume", async
   assert.match(src, /MAX_RELAY_ATTEMPTS/);
   assert.match(src, /"-r" \+ attempt/);
   assert.match(src, /failedAttempt/);
-  assert.match(src, /normalizeEnvironment\(msg\.environment/);
+  assert.match(src, /normalizeEnvironment\(\s*isMaster \? currentCfg\.master\.environment : msg\.environment/);
   assert.match(src, /normalizeEnvironment\(launch\.environment/);
 });
 
@@ -644,4 +644,6 @@ test("decisionModel defaults bound concurrency and timeout; coordinator.ts pools
   assert.match(src, /resumeAfter:\s*\["30 seconds",\s*"2 minutes"\]/);
   assert.match(src, /const targetThread = cfg\.master\.thread \|\| item\.thread;/);
   assert.match(src, /cfg\.master\.environment \?\? item\.environment/);
+  assert.match(src, /const isMaster = isMasterDestination\(cfg, msg\) \|\| isMasterDestination\(currentCfg, msg\);/);
+  assert.match(src, /const targetThread = isMaster \? currentCfg\.master\.thread : msg\.thread;/);
 });

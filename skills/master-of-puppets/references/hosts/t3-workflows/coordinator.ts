@@ -93,18 +93,29 @@ function deliver(cfg, label, messages, runId) {
       }
 
       let receipt;
-      const targetEnv = normalizeEnvironment(msg.environment, cfg.environment);
-      if (targetEnv && isMasterDestination(cfg, msg)) {
+      const currentCfg = yield* Effect.try(liveConfig);
+      const isMaster = isMasterDestination(cfg, msg) || isMasterDestination(currentCfg, msg);
+      const targetThread = isMaster ? currentCfg.master.thread : msg.thread;
+      const targetEnv = normalizeEnvironment(
+        isMaster ? currentCfg.master.environment : msg.environment,
+        currentCfg.environment,
+      );
+      const targetMsg = {
+        ...msg,
+        thread: targetThread,
+        ...(targetEnv ? { environment: targetEnv } : {}),
+      };
+      if (targetEnv && isMaster) {
         const sent = yield* agent("relay-" + label + "-" + i, {
-          project: cfg.project,
-          ...modelSpec(cfg.decisionModel),
+          project: currentCfg.project,
+          ...modelSpec(currentCfg.decisionModel),
           runtimeMode: "full-access",
           timeout: "5 minutes",
           brief:
             "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
             JSON.stringify({
               environmentId: targetEnv,
-              threadId: msg.thread,
+              threadId: targetThread,
               mode: "auto",
               clientRequestId: "coord-" + runId + "-" + label + "-" + i,
               message: msg.text,
@@ -117,7 +128,7 @@ function deliver(cfg, label, messages, runId) {
         });
         if (sent.value.delivered) {
           receipt = {
-            ...msg,
+            ...targetMsg,
             status: "accepted",
             delivery: "linked",
             messageId: sent.value.messageId ?? null,
@@ -133,13 +144,13 @@ function deliver(cfg, label, messages, runId) {
                   runId,
                   label,
                   i,
-                  { ...msg, environment: targetEnv },
+                  targetMsg,
                   sent.value.error,
                   Date.now(),
                 );
                 yield* entry(outboxKey(item.id)).set(item);
                 return {
-                  ...msg,
+                  ...targetMsg,
                   status: "queued_outbox",
                   delivery: "outbox",
                   outboxId: item.id,
@@ -204,15 +215,15 @@ function deliver(cfg, label, messages, runId) {
           json,
           Effect.tryPromise(async () => {
             const { stdout } = await runCli(
-              cfg.cli || process.env.T3CODE_CLI_PATH || "t3",
-              ["thread", "send", "--json", msg.thread, msg.text],
+              currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
+              ["thread", "send", "--json", targetThread, msg.text],
               { timeout: 30000 },
             );
             const sent = JSON.parse(stdout);
-            if (sent.threadId !== msg.thread || !sent.messageId)
+            if (sent.threadId !== targetThread || !sent.messageId)
               throw new Error("Unknown local delivery result");
             return {
-              ...msg,
+              ...targetMsg,
               status: "accepted",
               delivery: sent.delivery ?? "auto",
               runId: sent.runId ?? null,
