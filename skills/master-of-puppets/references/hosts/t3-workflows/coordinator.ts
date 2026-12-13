@@ -8,9 +8,12 @@ import {
   buildDecisionPrompt,
   buildVerifierPrompt,
   emptyState,
+  isMasterDestination,
+  makeOutboxItem,
   mutateState,
   normalizeEnvironment,
   normalizeState,
+  outboxKey,
   planExecution,
   validateConfig,
 } from "./mop/coordinator.mjs";
@@ -59,6 +62,8 @@ function modelSpec(spec) {
 
 function deliver(cfg, label, messages, runId) {
   return Effect.gen(function* () {
+    let delivered = 0;
+    let outboxed = 0;
     for (const [i, msg] of messages.entries()) {
       if (msg.thread === cfg.governor)
         return yield* Effect.fail("Governance is audit-only");
@@ -75,16 +80,77 @@ function deliver(cfg, label, messages, runId) {
               return old;
             }),
           );
-          if (prior?.status === "accepted") return { alreadySent: true, receipt: prior };
+          if (prior?.status === "accepted" || prior?.status === "queued_outbox")
+            return { alreadySent: true, receipt: prior };
           if (prior) return yield* Effect.fail("Reconcile uncertain delivery at " + prefix + key);
           return { alreadySent: false };
         }),
       );
-      if (claim.alreadySent) continue;
+      if (claim.alreadySent) {
+        if (claim.receipt?.status === "queued_outbox") outboxed += 1;
+        else delivered += 1;
+        continue;
+      }
 
       let receipt;
       const targetEnv = normalizeEnvironment(msg.environment, cfg.environment);
-      if (targetEnv) {
+      if (targetEnv && isMasterDestination(cfg, msg)) {
+        const sent = yield* agent("relay-" + label + "-" + i, {
+          project: cfg.project,
+          ...modelSpec(cfg.decisionModel),
+          runtimeMode: "full-access",
+          timeout: "5 minutes",
+          brief:
+            "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
+            JSON.stringify({
+              environmentId: targetEnv,
+              threadId: msg.thread,
+              mode: "auto",
+              clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+              message: msg.text,
+            }),
+          returns: Schema.Struct({
+            delivered: Schema.Boolean,
+            messageId: Schema.optionalKey(Schema.String),
+            error: Schema.optionalKey(Schema.String),
+          }),
+        });
+        if (sent.value.delivered) {
+          receipt = {
+            ...msg,
+            status: "accepted",
+            delivery: "linked",
+            messageId: sent.value.messageId ?? null,
+          };
+          delivered += 1;
+        } else {
+          receipt = yield* step(
+            label + "-" + i + "-outbox",
+            json,
+            store.transaction(
+              Effect.gen(function* () {
+                const item = makeOutboxItem(
+                  runId,
+                  label,
+                  i,
+                  { ...msg, environment: targetEnv },
+                  sent.value.error,
+                  Date.now(),
+                );
+                yield* entry(outboxKey(item.id)).set(item);
+                return {
+                  ...msg,
+                  status: "queued_outbox",
+                  delivery: "outbox",
+                  outboxId: item.id,
+                  lastError: item.lastError,
+                };
+              }),
+            ),
+          );
+          outboxed += 1;
+        }
+      } else if (targetEnv) {
         const MAX_RELAY_ATTEMPTS = 10;
         for (let attempt = 0; attempt < MAX_RELAY_ATTEMPTS; attempt++) {
           const stepName =
@@ -118,6 +184,7 @@ function deliver(cfg, label, messages, runId) {
               delivery: "linked",
               messageId: sent.value.messageId ?? null,
             };
+            delivered += 1;
             break;
           }
           const rec = Option.getOrNull(yield* entry(key).get);
@@ -153,6 +220,7 @@ function deliver(cfg, label, messages, runId) {
             };
           }),
         );
+        delivered += 1;
       }
 
       yield* step(
@@ -164,6 +232,7 @@ function deliver(cfg, label, messages, runId) {
         }),
       );
     }
+    return { delivered, outboxed };
   });
 }
 
@@ -444,8 +513,8 @@ workflow(
       };
     }
 
-    yield* deliver(cfg, plan.kind, plan.deliveries, run.id);
-    return { status: plan.kind, delivered: plan.deliveries.length };
+    const counts = yield* deliver(cfg, plan.kind, plan.deliveries, run.id);
+    return { status: plan.kind, delivered: counts.delivered, outboxed: counts.outboxed };
   }),
 );
 
@@ -497,5 +566,88 @@ workflow(
         }),
       ),
     );
+  }),
+);
+
+workflow(
+  name + "-outbox-flush",
+  {
+    version: 1,
+    payload: Schema.Struct({
+      ids: Schema.Array(Schema.String),
+    }),
+    resumeAfter: [],
+  },
+  Effect.fn(function* (input) {
+    const cfg = yield* step("load-cfg", json, Effect.try(liveConfig));
+    let flushed = 0;
+    let failed = 0;
+    for (const [i, id] of input.ids.entries()) {
+      const item = yield* step(
+        "read-" + i,
+        json,
+        Effect.gen(function* () {
+          const key = yield* Effect.try(() => outboxKey(id));
+          return Option.getOrNull(yield* entry(key).get);
+        }),
+      );
+      if (!item || item.status !== "pending") continue;
+      const targetEnv = normalizeEnvironment(item.environment, cfg.environment);
+      if (targetEnv) {
+        const sent = yield* agent("flush-" + i, {
+          project: cfg.project,
+          ...modelSpec(cfg.decisionModel),
+          runtimeMode: "full-access",
+          timeout: "5 minutes",
+          brief:
+            "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
+            JSON.stringify({
+              environmentId: targetEnv,
+              threadId: item.thread,
+              mode: "auto",
+              clientRequestId: item.clientRequestId,
+              message: item.text,
+            }),
+          returns: Schema.Struct({
+            delivered: Schema.Boolean,
+            messageId: Schema.optionalKey(Schema.String),
+            error: Schema.optionalKey(Schema.String),
+          }),
+        });
+        if (sent.value.delivered) {
+          yield* step(
+            "ack-" + i,
+            json,
+            Effect.gen(function* () {
+              const updated = {
+                ...item,
+                status: "acked",
+                ackedAt: Date.now(),
+                messageId: sent.value.messageId ?? null,
+              };
+              yield* entry(outboxKey(id)).set(updated);
+              return updated;
+            }),
+          );
+          flushed += 1;
+        } else {
+          yield* step(
+            "fail-" + i,
+            json,
+            Effect.gen(function* () {
+              const updated = {
+                ...item,
+                lastError: String(sent.value.error || "Flush delivery failed").slice(0, 500),
+                lastAttemptAt: Date.now(),
+              };
+              yield* entry(outboxKey(id)).set(updated);
+              return updated;
+            }),
+          );
+          failed += 1;
+        }
+      }
+    }
+    return { status: failed === 0 ? "flushed" : "partial", flushed, failed };
   }),
 );

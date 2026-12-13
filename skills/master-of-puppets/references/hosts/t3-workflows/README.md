@@ -96,10 +96,21 @@ python3 -I "$coord" rule add urgent-billing --match "any billing outage" --targe
 python3 -I "$coord" state
 ```
 
-## Linked environments
+## Linked environments & Master outbox
 
 - `t3 workflow start` runs on the caller's local machine.
 - When a destination (Master, a remote WS/Goal, or a remote thread launch) has
   an `environment` ID, the workflow runs a short stateless relay step that uses
   T3's native linked-environment MCP tools (`t3_thread_send` /
   `t3_thread_launch`). No SSH and no manual packet forwarding are needed.
+- **Offline Master outbox:** When Master lives in a remote linked environment
+  and delivery fails (for example while Master's machine is asleep or
+  disconnected), the workflow writes the message to
+  `mop/<space>/outbox/master/<id>` with `status: "pending"` and completes
+  cleanly instead of pausing. When Master is back online, pull or flush:
+
+```sh
+python3 -I "$coord" outbox list
+python3 -I "$coord" outbox ack <id> [...]
+python3 -I "$coord" outbox flush --wait
+```

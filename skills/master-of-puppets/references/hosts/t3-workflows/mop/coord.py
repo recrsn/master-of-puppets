@@ -78,6 +78,13 @@ def main():
 
     sub.add_parser("state", help="Print live puppets, rules, and ROUTING.md path")
 
+    s_out = sub.add_parser("outbox", help="Inspect, acknowledge, or flush queued Master outbox items")
+    s_out.add_argument("op", choices=["list", "ack", "flush"])
+    s_out.add_argument("ids", nargs="*", help="Outbox item IDs (for ack/flush)")
+    s_out.add_argument("--all", action="store_true", help="Include acked items (list) or all pending items (ack)")
+    s_out.add_argument("--delete", action="store_true", help="Delete store key on ack instead of marking acked")
+    s_out.add_argument("--wait", action="store_true", help="Wait for flush workflow to finish")
+
     a = p.parse_args()
     cfg = load_config()
     wf = "mop-" + cfg["space"]
@@ -89,6 +96,53 @@ def main():
         routing_file = cfg.get("routingFile") or str(ROOT / "ROUTING.md")
         print(json.dumps({"routingFile": routing_file, "state": state}, indent=2))
         return
+
+    if a.cmd == "outbox":
+        prefix = "mop/" + cfg["space"] + "/outbox/master/"
+        rows = t3(cfg, "store", "list", prefix)
+        items = [r["value"] for r in rows if isinstance(r.get("value"), dict) and r["key"].startswith(prefix)]
+        items.sort(key=lambda x: x.get("createdAt", 0))
+        if a.op == "list":
+            shown = items if a.all else [x for x in items if x.get("status") == "pending"]
+            print(json.dumps({"pending": sum(1 for x in items if x.get("status") == "pending"), "items": shown}, indent=2))
+            return
+        if a.op == "ack":
+            targets = (
+                [x["id"] for x in items if x.get("status") == "pending"]
+                if a.all
+                else list(a.ids)
+            )
+            if not targets:
+                print(json.dumps({"acked": []}))
+                return
+            by_id = {x.get("id"): x for x in items}
+            acked = []
+            for item_id in targets:
+                if item_id not in by_id:
+                    continue
+                key = prefix + item_id
+                if a.delete:
+                    subprocess.check_call([cfg.get("cli", "t3"), "workflow", "store", "delete", key], timeout=30)
+                else:
+                    updated = dict(by_id[item_id], status="acked", ackedAt=int(time.time() * 1000))
+                    subprocess.check_call(
+                        [cfg.get("cli", "t3"), "workflow", "store", "set", key, json.dumps(updated)],
+                        timeout=30,
+                    )
+                acked.append(item_id)
+            print(json.dumps({"acked": acked, "deleted": bool(a.delete)}))
+            return
+        if a.op == "flush":
+            targets = list(a.ids) or [x["id"] for x in items if x.get("status") == "pending"]
+            if not targets:
+                print(json.dumps({"status": "empty", "flushed": 0}))
+                return
+            key = "outbox-flush-" + hashlib.sha256(
+                json.dumps([targets, int(time.time() * 1000)], sort_keys=True).encode()
+            ).hexdigest()[:24]
+            res = start_and_wait(cfg, wf + "-outbox-flush", key, {"ids": targets}, wait=a.wait)
+            print(json.dumps(res))
+            return
 
     if a.cmd == "send":
         from_thread = a.thread or os.environ.get("T3CODE_THREAD_ID")

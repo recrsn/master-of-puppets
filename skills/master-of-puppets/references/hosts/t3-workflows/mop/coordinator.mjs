@@ -581,3 +581,36 @@ export function buildVerifierPrompt(cfg, verify) {
     JSON.stringify(verify),
   ].join("\n");
 }
+
+export function isMasterDestination(config, msg) {
+  const cfg = validateConfig(config);
+  if (!msg || msg.thread !== cfg.master.thread) return false;
+  const msgEnv = normalizeEnvironment(msg.environment, cfg.environment);
+  const masterEnv = normalizeEnvironment(cfg.master.environment, cfg.environment);
+  return msgEnv === masterEnv;
+}
+
+const OUTBOX_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
+
+export function outboxKey(id) {
+  requireThat(typeof id === "string" && OUTBOX_ID_RE.test(id), "Invalid outbox item ID");
+  return "outbox/master/" + id;
+}
+
+export function makeOutboxItem(runId, label, index, msg, error, now = Date.now()) {
+  const safeLabel = String(label || "msg").replace(/[^A-Za-z0-9._-]/g, "_").slice(0, 60);
+  const id = String(now) + "-" + String(runId).slice(0, 32) + "-" + safeLabel + "-" + index;
+  return jsonSafe({
+    id,
+    runId,
+    label: safeLabel,
+    index,
+    thread: msg.thread,
+    environment: msg.environment,
+    text: msg.text,
+    clientRequestId: "coord-" + runId + "-" + label + "-" + index,
+    status: "pending",
+    createdAt: now,
+    lastError: String(error || "Linked delivery failed").slice(0, 500),
+  });
+}

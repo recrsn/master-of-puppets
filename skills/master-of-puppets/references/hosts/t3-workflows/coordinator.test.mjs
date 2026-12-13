@@ -5,8 +5,11 @@ import {
   buildDecisionPrompt,
   buildVerifierPrompt,
   emptyState,
+  isMasterDestination,
+  makeOutboxItem,
   mutateState,
   normalizeEnvironment,
+  outboxKey,
   planExecution,
   validateConfig,
 } from "./mop/coordinator.mjs";
@@ -585,4 +588,33 @@ test("resolveTarget rejects contradictory targetPuppet and targetThread instead 
   );
   assert.equal(ok.kind, "route_work");
   assert.equal(ok.deliveries[0].thread, "thread-ui");
+});
+
+test("master outbox helpers identify remote master and build validated outbox items", () => {
+  const { config } = fixture({ environment: "env-linux" });
+  assert.equal(
+    isMasterDestination(config, { thread: "master-thread", environment: "env-master" }),
+    true,
+  );
+  assert.equal(
+    isMasterDestination(config, { thread: "master-thread", environment: "env-other" }),
+    false,
+  );
+  assert.equal(
+    isMasterDestination(config, { thread: "thread-ui", environment: "env-master" }),
+    false,
+  );
+
+  const item = makeOutboxItem(
+    "run123456",
+    "escalate_master",
+    0,
+    { thread: "master-thread", environment: "env-master", text: "Blocked on approval" },
+    "Environment unreachable",
+    1700000000000,
+  );
+  assert.equal(item.status, "pending");
+  assert.equal(item.clientRequestId, "coord-run123456-escalate_master-0");
+  assert.equal(outboxKey(item.id), "outbox/master/" + item.id);
+  assert.throws(() => outboxKey("../escape"), /Invalid outbox item ID/);
 });
