@@ -552,3 +552,37 @@ print("OK")
   );
   assert.equal(out.trim(), "OK");
 });
+
+test("resolveTarget rejects contradictory targetPuppet and targetThread instead of silently misrouting", () => {
+  const { config, state } = fixture();
+  assert.throws(
+    () =>
+      planExecution(
+        config,
+        state,
+        { from: "watch", message: "P1 billing alert" },
+        {
+          action: "route_work",
+          targetPuppet: "ui",
+          targetThread: "thread-billing",
+          summary: "P1 billing alert",
+        },
+      ),
+    /Conflicting targetPuppet 'ui' \(thread-ui\) and targetThread 'thread-billing'/,
+  );
+
+  // Matching targetPuppet and targetThread still succeeds
+  const ok = planExecution(
+    config,
+    state,
+    { from: "watch", message: "UI work" },
+    {
+      action: "route_work",
+      targetPuppet: "ui",
+      targetThread: "thread-ui",
+      summary: "UI work",
+    },
+  );
+  assert.equal(ok.kind, "route_work");
+  assert.equal(ok.deliveries[0].thread, "thread-ui");
+});

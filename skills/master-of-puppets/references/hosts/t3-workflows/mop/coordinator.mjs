@@ -328,6 +328,11 @@ function resolveTarget(cfg, st, decision) {
       ? st.puppets[decision.targetPuppet]
       : null;
   if (puppet) {
+    if (decision.targetThread && puppet.thread !== decision.targetThread) {
+      throw new Error(
+        `Conflicting targetPuppet '${decision.targetPuppet}' (${puppet.thread}) and targetThread '${decision.targetThread}'`,
+      );
+    }
     if (puppet.status !== "active") return { dest: null, parked: true, name: decision.targetPuppet };
     return { dest: destOf(puppet, cfg.environment), parked: false, name: decision.targetPuppet };
   }
