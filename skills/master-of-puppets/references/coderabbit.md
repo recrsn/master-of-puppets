@@ -39,8 +39,9 @@ The owner of the PR handles each finding (`rules.md`, rule 4): verify it
 against the source, fix a valid one and explain why a finding is skipped.
 Push the fix and let hosted review resolve addressed threads. After approval,
 resolve any addressed threads still open directly on GitHub. Keep unresolved
-findings open. Do not post automatic `@coderabbitai review`,
-`@coderabbitai resolve`, or `@coderabbitai approve` comments — except:
+findings open. **Never post `@coderabbitai approve`** (even to clear a stale
+`CHANGES_REQUESTED` or as a recovery comment). Do not post automatic
+`@coderabbitai review` or `@coderabbitai resolve` comments — except:
 
 - When a verified, CI-green PR with no real unresolved findings is stuck
   because approval is withheld (for example stale `CHANGES_REQUESTED`, an
@@ -48,9 +49,9 @@ findings open. Do not post automatic `@coderabbitai review`,
   `@coderabbitai full review` first before escalating for human dismissal or
   admin merge (when repository policy allows it).
 - When verified triage confirms a hosted-reviewer state bug (with no real
-  unresolved findings remaining) and explicitly recommends a specific recovery
-  comment as the unblock, proceed automatically without waiting for user
-  confirmation.
+  unresolved findings remaining) and explicitly recommends a specific
+  non-approval recovery comment (never `@coderabbitai approve`) as the unblock,
+  proceed automatically without waiting for user confirmation.
 
 ## Local review
 
