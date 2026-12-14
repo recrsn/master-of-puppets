@@ -24,7 +24,7 @@ Usage: python3 -I coordinator.py <command> ...
   note --text TEXT [--pr N] | relay ... | waiver ...
   inbox | ledger | events | who | route | host
   pr ... | prs --path GLOB ... | release carries|state ... | sessions [--send] | round ...
-  watch [--interval S] | install [--allow-rollback]
+  watch [--interval S] | install [--allow-rollback] [--copy-skills DIR ...] [--no-sync-skills]
 """
 import argparse
 import datetime as dt
@@ -2626,8 +2626,137 @@ def install_cmd(args):
               "or install from a current copy; --allow-rollback installs it anyway")
         return 3
     code = install_files(here)
+    skills_src = os.path.dirname(os.path.dirname(here))
+    seen = set()
+    if not getattr(args, "no_sync_skills", False):
+        for dst_root, mode, link_base in discover_provider_skill_roots(skills_src):
+            seen.add(os.path.realpath(dst_root))
+            if mode == "copy":
+                sync_skills_dir(skills_src, dst_root)
+            else:
+                sync_skills_symlinks(skills_src, dst_root, link_base)
+    for dst_root in getattr(args, "copy_skills", None) or ():
+        expanded = os.path.expanduser(dst_root)
+        if os.path.realpath(expanded) not in seen:
+            sync_skills_dir(skills_src, expanded)
     print(restart_server(here))
     return code
+
+
+def discover_provider_skill_roots(skills_src, home=None):
+    """Discover installed provider skill roots and their required sync mode.
+
+    Antigravity's read_file workspace protection boundary blocks symlinks that
+    resolve into a local repository checkout outside the active workspace, so
+    Antigravity skill roots always receive real file copies. Claude Code and
+    ~/.agents/skills preserve their existing install style (symlinks or copies)
+    when master-of-puppets is already installed there, ensuring newly added
+    roles stay in sync across every active provider root.
+    """
+    home = os.path.expanduser("~") if home is None else os.path.abspath(home)
+    roots = []
+    seen = set()
+
+    def add(path, mode, link_base=None):
+        key = os.path.realpath(path) if os.path.exists(path) else os.path.abspath(path)
+        if key not in seen:
+            seen.add(key)
+            roots.append((path, mode, link_base))
+
+    # 1. Standard ~/.agents/skills and ~/.claude/skills (sync only if MoP is installed there)
+    agents_skills = os.path.join(home, ".agents", "skills")
+    claude_skills = os.path.join(home, ".claude", "skills")
+    for root in (agents_skills, claude_skills):
+        existing = os.path.join(root, "master-of-puppets")
+        if not (os.path.isdir(root) and (os.path.islink(existing) or os.path.isdir(existing))):
+            continue
+        if os.path.islink(existing):
+            raw = os.readlink(existing)
+            resolved_parent = os.path.normpath(os.path.join(root, os.path.dirname(raw)))
+            if root == claude_skills and os.path.isdir(agents_skills) and os.path.realpath(resolved_parent) == os.path.realpath(agents_skills):
+                add(root, "symlink", (agents_skills, not os.path.isabs(raw)))
+            else:
+                add(root, "symlink", (skills_src, False))
+        else:
+            add(root, "copy")
+
+    # 2. Antigravity global config (~/.gemini/config/skills) — always real copies
+    gemini_cfg = os.path.join(home, ".gemini", "config")
+    gemini_skills = os.path.join(gemini_cfg, "skills")
+    if os.path.isdir(gemini_cfg):
+        add(gemini_skills, "copy")
+
+    # 3. T3 Code Antigravity ACP profiles (~/.t3/userdata/providers/antigravity/*/config/skills)
+    t3_agy = os.path.join(home, ".t3", "userdata", "providers", "antigravity")
+    if os.path.isdir(t3_agy):
+        for entry in sorted(os.listdir(t3_agy)):
+            sk = os.path.join(t3_agy, entry, "config", "skills")
+            if os.path.isdir(sk):
+                add(sk, "copy")
+
+    return roots
+
+
+def skill_roles(skills_src):
+    roles = sorted(
+        entry for entry in os.listdir(skills_src)
+        if os.path.isfile(os.path.join(skills_src, entry, "SKILL.md"))
+    )
+    if not roles:
+        raise SystemExit(f"no role skill directories found under {skills_src}")
+    return roles
+
+
+def sync_skills_symlinks(skills_src, dst_root, link_base=None):
+    """Ensure every role skill in skills_src is symlinked into dst_root."""
+    base_dir, relative = link_base if link_base else (skills_src, False)
+    os.makedirs(dst_root, exist_ok=True)
+    for role in skill_roles(skills_src):
+        target_abs = os.path.join(base_dir, role)
+        target = os.path.relpath(target_abs, dst_root) if relative else target_abs
+        dst = os.path.join(dst_root, role)
+        if os.path.islink(dst) and os.path.realpath(dst) == os.path.realpath(target_abs):
+            print(f"up to date {dst}")
+            continue
+        if os.path.islink(dst):
+            os.unlink(dst)
+        elif os.path.exists(dst):
+            continue
+        os.symlink(target, dst)
+        print(f"linked {dst} -> {target}")
+
+
+def sync_skills_dir(skills_src, dst_root):
+    """Copy every role skill directory from skills_src into dst_root as real files (replacing symlinks)."""
+    roles = skill_roles(skills_src)
+    os.makedirs(dst_root, exist_ok=True)
+    for role in roles:
+        src = os.path.join(skills_src, role)
+        dst = os.path.join(dst_root, role)
+        if not os.path.islink(dst) and os.path.exists(dst) and os.path.realpath(src) == os.path.realpath(dst):
+            print(f"skipped {dst} (same as source)")
+            continue
+        tmp = f"{dst}.{os.getpid()}.tmp"
+        old = f"{dst}.{os.getpid()}.old"
+        if os.path.exists(tmp):
+            shutil.rmtree(tmp)
+        shutil.copytree(src, tmp, symlinks=False, ignore=shutil.ignore_patterns("__pycache__", "*.pyc"))
+        if os.path.islink(dst):
+            os.unlink(dst)
+            os.replace(tmp, dst)
+        elif os.path.isdir(dst):
+            if os.path.exists(old):
+                shutil.rmtree(old)
+            os.replace(dst, old)
+            try:
+                os.replace(tmp, dst)
+            except OSError:
+                os.replace(old, dst)
+                raise
+            shutil.rmtree(old)
+        else:
+            os.replace(tmp, dst)
+        print(f"synced {dst}")
 
 
 def git_head(path):
@@ -3028,8 +3157,13 @@ def main(argv=None):
     wa = sub.add_parser("watch")
     wa.set_defaults(_self=("me",))
     wa.add_argument("--interval", type=int, default=180, help="seconds between hosted task polls")
-    sub.add_parser("install").add_argument("--allow-rollback", action="store_true",
-                                           help="install even when this copy is older than the installed commit")
+    ins = sub.add_parser("install")
+    ins.add_argument("--allow-rollback", action="store_true",
+                     help="install even when this copy is older than the installed commit")
+    ins.add_argument("--copy-skills", action="append", default=[], metavar="DIR",
+                     help="sync real file copies of all role skills into an additional DIR (replaces symlinks)")
+    ins.add_argument("--no-sync-skills", action="store_true",
+                     help="skip automatic syncing of detected provider skill roots")
     args, extra = p.parse_known_args(argv)
     adopt_thread_identity()
     if getattr(args, "_self", None):

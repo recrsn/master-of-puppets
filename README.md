@@ -114,19 +114,29 @@ npx skills remove --global \
 ```
 
 Antigravity (`agy`) reads `.agents/skills/` inside a project, but globally it
-reads `~/.gemini/config/skills/` rather than `~/.agents/skills/`. Link every
-installed role into `~/.gemini/config/skills/` (or register `~/.agents/skills`
-in `~/.gemini/config/skills.json` via `{"entries": [{"path": "~/.agents/skills"}]}`):
+reads `~/.gemini/config/skills/` rather than `~/.agents/skills/`. Because
+Antigravity's `read_file` workspace protection boundary blocks symlinks that
+resolve into a local repository checkout outside the active workspace,
+`coordinator.py install` automatically detects provider skill roots and handles
+their quirks:
+
+- **Antigravity** (`~/.gemini/config/skills/` and standalone
+  `~/.t3/userdata/providers/antigravity/*/config/skills/`): automatically synced
+  as **real file copies** (replacing any symlinks).
+- **Claude Code & Agents** (`~/.claude/skills/`, `~/.agents/skills/`): when
+  `master-of-puppets` is already installed there, automatically keeps all 7
+  roles present in the existing install style (symlinks or copies).
 
 ```bash
-mkdir -p "$HOME/.gemini/config/skills"
-for role in master-of-puppets coordinator master governor helper puppet scout; do
-  ln -sfn "$HOME/.agents/skills/$role" "$HOME/.gemini/config/skills/$role"
-done
+python3 -I skills/master-of-puppets/scripts/coordinator.py install
 ```
 
-From a local clone, link the skills instead so edits apply at once (repeat for
-`~/.gemini/config/skills` if you use Antigravity):
+Pass `--copy-skills <DIR>` to sync real copies into an additional directory, or
+`--no-sync-skills` to update only the live helper scripts.
+
+From a local clone, link the initial `master-of-puppets` entry for Claude Code /
+Codex once, then let `coordinator.py install` keep all roles and Antigravity
+copies in sync:
 
 ```bash
 for role in master-of-puppets coordinator master governor helper puppet scout; do
