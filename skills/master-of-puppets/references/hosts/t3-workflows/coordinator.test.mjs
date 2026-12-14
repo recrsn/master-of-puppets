@@ -814,6 +814,10 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
   assert.match(src, /typeof rules\?\.text === "string" \? rules\.text : readRulesMarkdown\(cfg\)\.text/);
   assert.match(src, /routing\?\.text \?\? ""/);
+  // Local busy threads steer via t3_thread_send(mode: "auto") instead of CLI queueing
+  assert.match(src, /\["thread", "show", "--json", targetThread\]/);
+  assert.match(src, /agent\("steer-" \+ label \+ "-" \+ i/);
+  assert.match(src, /mode: "auto"/);
 
   // Verifier prompt instructs direct execution without spawning async delegate_task
   const vPrompt = buildVerifierPrompt(config, {

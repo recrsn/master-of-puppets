@@ -227,27 +227,77 @@ function deliver(cfg, label, messages, runId) {
           return yield* Effect.fail(sent.value.error || "Linked delivery failed");
         }
       } else {
-        receipt = yield* step(
-          label + "-" + i + "-send",
+        const probe = yield* step(
+          label + "-" + i + "-probe",
           json,
           Effect.tryPromise(async () => {
-            const { stdout } = await runCli(
-              currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
-              ["thread", "send", "--json", targetThread, msg.text],
-              { timeout: 30000 },
-            );
-            const sent = JSON.parse(stdout);
-            if (sent.threadId !== targetThread || !sent.messageId)
-              throw new Error("Unknown local delivery result");
-            return {
-              ...targetMsg,
-              status: "accepted",
-              delivery: sent.delivery ?? "auto",
-              runId: sent.runId ?? null,
-              messageId: sent.messageId,
-            };
+            try {
+              const { stdout } = await runCli(
+                currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
+                ["thread", "show", "--json", targetThread],
+                { timeout: 10000 },
+              );
+              const info = JSON.parse(stdout);
+              const status = info?.thread?.status;
+              return { busy: status === "running", status: status ?? null };
+            } catch {
+              return { busy: true, status: null };
+            }
           }),
         );
+        if (probe.busy) {
+          const sent = yield* agent("steer-" + label + "-" + i, {
+            project: currentCfg.project,
+            ...modelSpec(currentCfg.decisionModel),
+            runtimeMode: "full-access",
+            timeout: "5 minutes",
+            brief:
+              "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result (including delivery from the tool response). Do nothing else.\n" +
+              JSON.stringify({
+                threadId: targetThread,
+                mode: "auto",
+                clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+                message: msg.text,
+              }),
+            returns: Schema.Struct({
+              delivered: Schema.Boolean,
+              delivery: Schema.optionalKey(Schema.String),
+              messageId: Schema.optionalKey(Schema.String),
+              error: Schema.optionalKey(Schema.String),
+            }),
+          });
+          if (!sent.value.delivered) {
+            return yield* Effect.fail(sent.value.error || "Local auto-mode delivery failed");
+          }
+          receipt = {
+            ...targetMsg,
+            status: "accepted",
+            delivery: sent.value.delivery ?? "auto",
+            messageId: sent.value.messageId ?? null,
+          };
+        } else {
+          receipt = yield* step(
+            label + "-" + i + "-send",
+            json,
+            Effect.tryPromise(async () => {
+              const { stdout } = await runCli(
+                currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
+                ["thread", "send", "--json", targetThread, msg.text],
+                { timeout: 30000 },
+              );
+              const sent = JSON.parse(stdout);
+              if (sent.threadId !== targetThread || !sent.messageId)
+                throw new Error("Unknown local delivery result");
+              return {
+                ...targetMsg,
+                status: "accepted",
+                delivery: sent.delivery ?? "auto",
+                runId: sent.runId ?? null,
+                messageId: sent.messageId,
+              };
+            }),
+          );
+        }
         delivered += 1;
       }
 
