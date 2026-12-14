@@ -122,12 +122,13 @@ function deliver(cfg, label, messages, runId) {
         thread: targetThread,
         ...(targetEnv ? { environment: targetEnv } : {}),
       };
+      const relaySpec = currentCfg.relayModel ?? currentCfg.decisionModel;
       if (targetEnv && isMaster) {
         const sent = yield* agent("relay-" + label + "-" + i, {
           project: currentCfg.project,
-          ...modelSpec(currentCfg.decisionModel),
+          ...modelSpec(relaySpec),
           runtimeMode: "full-access",
-          timeout: "5 minutes",
+          timeout: relaySpec?.timeout ?? "5 minutes",
           brief:
             "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
             JSON.stringify({
@@ -187,9 +188,9 @@ function deliver(cfg, label, messages, runId) {
               : "relay-" + label + "-" + i + "-r" + attempt;
           const sent = yield* agent(stepName, {
             project: cfg.project,
-            ...modelSpec(cfg.decisionModel),
+            ...modelSpec(relaySpec),
             runtimeMode: "full-access",
-            timeout: "5 minutes",
+            timeout: relaySpec?.timeout ?? "5 minutes",
             brief:
               "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
               JSON.stringify({
@@ -229,9 +230,9 @@ function deliver(cfg, label, messages, runId) {
       } else {
         const sent = yield* agent("send-" + label + "-" + i, {
           project: currentCfg.project,
-          ...modelSpec(currentCfg.decisionModel),
+          ...modelSpec(relaySpec),
           runtimeMode: "full-access",
-          timeout: "5 minutes",
+          timeout: relaySpec?.timeout ?? "5 minutes",
           brief:
             "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result (including delivery from the tool response). Do nothing else.\n" +
             JSON.stringify({
@@ -449,18 +450,36 @@ workflow(
       cfg.decisionModel?.timeout && cfg.decisionModel.timeout !== "2 minutes"
         ? cfg.decisionModel.timeout
         : "5 minutes";
-    const decision = yield* within(
-      name + "-deciders",
-      { limit: decideLimit },
-      agent("decide", {
-        project: cfg.project,
-        ...modelSpec(cfg.decisionModel),
-        runtimeMode: "full-access",
-        timeout: decideTimeout,
-        brief: buildDecisionPrompt(cfg, state, incoming, routingText, routingPath, rulesText, run.id),
-        returns: decisionSchema,
-      }),
+    const decideBrief = buildDecisionPrompt(
+      cfg,
+      state,
+      incoming,
+      routingText,
+      routingPath,
+      rulesText,
+      run.id,
     );
+    const primaryDecide = agent("decide", {
+      project: cfg.project,
+      ...modelSpec(cfg.decisionModel),
+      runtimeMode: "full-access",
+      timeout: decideTimeout,
+      brief: decideBrief,
+      returns: decisionSchema,
+    });
+    const decideEffect = cfg.fallbackDecisionModel
+      ? Effect.catchAll(primaryDecide, () =>
+          agent("decide-fallback", {
+            project: cfg.project,
+            ...modelSpec(cfg.fallbackDecisionModel),
+            runtimeMode: "full-access",
+            timeout: cfg.fallbackDecisionModel.timeout ?? decideTimeout,
+            brief: decideBrief,
+            returns: decisionSchema,
+          }),
+        )
+      : primaryDecide;
+    const decision = yield* within(name + "-deciders", { limit: decideLimit }, decideEffect);
 
     const directDeliveries = decision.value.deliveries;
     if (

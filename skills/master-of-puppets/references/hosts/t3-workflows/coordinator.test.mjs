@@ -823,15 +823,20 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   assert.match(src, /mode: "auto"/);
   assert.doesNotMatch(src, /makeOutboxItem\(\s*\{/);
 
-  // Optional relayModel is preserved by validateConfig
+  // Optional relayModel and fallbackDecisionModel are preserved by validateConfig
   const relayCfg = validateConfig({
     space: "demo",
     project: "/example/repo",
     master: "master-thread",
     relayModel: { instanceId: "codex", model: "gpt-6.2-sol" },
+    fallbackDecisionModel: { instanceId: "codex", model: "gpt-6.2-sol", timeout: "3 minutes" },
   });
   assert.equal(relayCfg.relayModel.instanceId, "codex");
   assert.equal(relayCfg.relayModel.model, "gpt-6.2-sol");
+  assert.equal(relayCfg.fallbackDecisionModel.model, "gpt-6.2-sol");
+  assert.equal(relayCfg.fallbackDecisionModel.timeout, "3 minutes");
+  assert.match(src, /agent\("decide-fallback"/);
+  assert.match(src, /const relaySpec = currentCfg\.relayModel \?\? currentCfg\.decisionModel/);
 
   // Decision prompt includes direct-send instructions, Master route, forbidden governor, and runId
   const directPrompt = buildDecisionPrompt(

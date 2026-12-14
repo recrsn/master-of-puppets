@@ -95,6 +95,16 @@ export function validateConfig(config) {
           },
         }
       : {}),
+    ...(config.fallbackDecisionModel
+      ? {
+          fallbackDecisionModel: {
+            instanceId: config.fallbackDecisionModel.instanceId,
+            model: config.fallbackDecisionModel.model,
+            options: config.fallbackDecisionModel.options,
+            timeout: config.fallbackDecisionModel.timeout ?? "5 minutes",
+          },
+        }
+      : {}),
     verifier: {
       project: config.verifier?.project ?? config.project,
       instanceId: config.verifier?.instanceId,
