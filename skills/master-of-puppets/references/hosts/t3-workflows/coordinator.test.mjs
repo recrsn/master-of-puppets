@@ -845,6 +845,8 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   );
   assert.match(directPrompt, /send any message deliveries directly via t3_thread_send/);
   assert.match(directPrompt, /clientRequestId: "coord-run-123-<index>"/);
+  assert.match(directPrompt, /always pass `message` \(never `text`\) to t3_thread_send/);
+  assert.match(directPrompt, /never call t3_submit_output in parallel with t3_thread_send/);
   assert.match(directPrompt, /## Master route/);
   assert.match(directPrompt, /## Forbidden governor thread \(NEVER message\)/);
 
