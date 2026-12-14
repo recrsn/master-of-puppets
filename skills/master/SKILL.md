@@ -128,11 +128,15 @@ user-decision items a coordinator missed).
      a launch request via `coord.py send` (`launch_thread` starts the thread via
      local `t3 thread start` or linked `t3_thread_launch`, registers the puppet
      and topics in live state, and notifies you to update `ROUTING.md`).
-  4. **Handle escalations and deploy decisions.** You receive `escalate_master`
-     blockers/decisions, `P0` / high-severity or unowned `scout_alert`s, and
-     `deployment_watch` deploy requests (release decision/approval, or missing
-     watcher scout). Surface approvals in Pending User Approvals and verify
-     completion evidence before reporting success to the user.
+  4. **Handle escalations and deploy decisions.** Standing-rule violations and
+     questions already settled by `ROUTING.md` or live standing rulebooks
+     (`rules/fleet.md`, `rules/machine.md`) are enforced directly by the
+     coordinator (`enforce_rule`) without waking you. You receive genuine
+     `escalate_master` blockers/decisions, `P0` / high-severity or unowned
+     `scout_alert`s, and `deployment_watch` deploy requests (release
+     decision/approval, or missing watcher scout). Surface approvals in Pending
+     User Approvals and verify completion evidence before reporting success to
+     the user.
 - **Session hosts.** Send domain work to the owning coordinator. If the user
   names a standing workstream, keep that coordinator informed.
 - **Bounded lookups needing a host-only capability:** check

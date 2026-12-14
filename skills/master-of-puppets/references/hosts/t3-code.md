@@ -14,9 +14,13 @@ On workflow-coordinator hosts:
   with `coord.py state`, `coord.py puppet upsert|park|unpark|remove`, and
   `coord.py rule add|remove`.
 - Master maintains `~/.t3/workflows/mop/ROUTING.md`, which the decision model
-  reads live on every run to choose one action: `escalate_master`, `route_work`,
-  `launch_thread`, `scout_alert`, `verify_pr`, `deployment_watch`,
-  `update_puppet`, or `noop`.
+  reads live on every run alongside active standing rulebooks (`rules/fleet.md`,
+  `rules/machine.md`, or configured `rulesFiles`) to choose one action:
+  `enforce_rule`, `escalate_master`, `route_work`, `launch_thread`,
+  `scout_alert`, `verify_pr`, `deployment_watch`, `update_puppet`, or `noop`.
+  Standing-rule violations or questions already answered by standing rules are
+  enforced directly on the sender (`enforce_rule`) rather than escalated to
+  Master.
 - Cross-machine delivery uses T3's native linked-environment MCP tools
   (`t3_thread_send` / `t3_thread_launch`) automatically when an `environment` ID
   is configured.

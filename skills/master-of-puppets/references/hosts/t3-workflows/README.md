@@ -8,12 +8,13 @@ choose one of the supported actions, and executes it deterministically.
 
 ## What it handles
 
-1. **Blocker or needs decision** → escalate to Master (`t3 thread send` locally, or linked `t3_thread_send` via MCP when Master is on another environment).
-2. **Work item from Master** → route to the matching active WS / Goal per `ROUTING.md` and live puppet state (bounce to Master if unroutable or parked).
-3. **Goal / WS / Scout launch op** → directly start the thread (`t3 thread start` locally, or linked `t3_thread_launch` via MCP), register the new puppet and its topics in live state, and notify Master so `ROUTING.md` stays up to date.
-4. **Scout alert** → send to the domain WS / Goal; also notify Master for high severity (`P0` or per `ROUTING.md`) or when no active owner exists.
-5. **PR ready by WS / Goal** → start the configured verifier subagent (`T3.agent` with full repo/PR access and your configured provider/model) and return the verdict and findings to the requesting Goal / WS.
-6. **Deploy request & deployment watch** → route deploy watches to an active watcher scout configured in `ROUTING.md` / roster; notify Master for deploy requests (release decision/approval) or when no active watcher scout is available.
+1. **Standing-rule enforcement (`enforce_rule`)** → when a sender violates, omits, or asks about something already settled by `ROUTING.md` or live standing rulebooks (`rules/fleet.md`, `rules/machine.md`, or configured `rulesFiles`), reply directly to the sender (or owning WS/Goal) with the corrective directive and rule ID — without escalating to Master.
+2. **Blocker or needs decision (`escalate_master`)** → escalate genuine blockers or decisions not settled by standing rules to Master (`t3 thread send` locally, or linked `t3_thread_send` via MCP when Master is on another environment).
+3. **Work item from Master (`route_work`)** → route to the matching active WS / Goal per `ROUTING.md` and live puppet state (bounce to Master if unroutable or parked).
+4. **Goal / WS / Scout launch op (`launch_thread`)** → directly start the thread (`t3 thread start` locally, or linked `t3_thread_launch` via MCP), register the new puppet and its topics in live state, and notify Master so `ROUTING.md` stays up to date.
+5. **Scout alert (`scout_alert`)** → send to the domain WS / Goal; also notify Master for high severity (`P0` or per `ROUTING.md`) or when no active owner exists.
+6. **PR ready by WS / Goal (`verify_pr`)** → start the configured verifier subagent (`T3.agent` with full repo/PR access and your configured provider/model) and return the verdict and findings to the requesting Goal / WS.
+7. **Deploy request & deployment watch (`deployment_watch`)** → route deploy watches to an active watcher scout configured in `ROUTING.md` / roster; notify Master for deploy requests (release decision/approval) or when no active watcher scout is available.
 
 Governance stays a **passive auditor**: the coordinator refuses any delivery to `governor`.
 
@@ -33,6 +34,10 @@ Create `~/.t3/workflows/mop/local.json` with your machine's routes:
   },
   "governor": "optional-governor-thread-id",
   "routingFile": "/Users/you/.t3/workflows/mop/ROUTING.md",
+  "rulesFiles": [
+    "/Users/you/.local/state/machine-leases/rules/fleet.md",
+    "/Users/you/.local/state/machine-leases/rules/machine.md"
+  ],
   "decisionModel": {
     "instanceId": "claudeAgent",
     "model": "claude-haiku-5-5",

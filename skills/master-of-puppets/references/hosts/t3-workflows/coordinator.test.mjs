@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import {
   buildDecisionPrompt,
   buildVerifierPrompt,
+  compactRulesMarkdown,
   emptyState,
   isMasterDestination,
   makeOutboxItem,
@@ -680,4 +681,114 @@ test("verify_pr always uses registered cfg.verifier.project even when decision o
   assert.equal(plan.kind, "verify_pr");
   assert.equal(plan.verify.project, "/example/repo");
   assert.equal(plan.verify.worktree, "/example/.t3/worktrees/repo/feat-branch");
+});
+
+test("compactRulesMarkdown extracts active rules, skips retired ones, and keeps newest on truncation", () => {
+  const md = [
+    "# Fleet Rules",
+    "### r-old: Old rule",
+    "- id: r-old",
+    "- status: retired",
+    "- applies: all",
+    "Retired body.",
+    "",
+    "### r-trace: Always trace root cause",
+    "- id: r-trace",
+    "- status: active",
+    "- applies: all",
+    "- updated: 2026-12-14T00:00:00Z",
+    "- by: coordinator",
+    "",
+    "Never close a failure until the underlying root cause is confirmed.",
+    "",
+    "### r-auto-merge: Non-migration PRs",
+    "- id: r-auto-merge",
+    "- status: active",
+    "Arm auto-merge directly once checks and reviews pass.",
+  ].join("\n");
+
+  const compact = compactRulesMarkdown(md);
+  assert.doesNotMatch(compact, /r-old/);
+  assert.doesNotMatch(compact, /updated:/);
+  assert.match(compact, /- \*\*r-trace\*\*: Never close a failure until the underlying root cause is confirmed\./);
+  assert.match(compact, /- \*\*r-auto-merge\*\*: Arm auto-merge directly once checks and reviews pass\./);
+
+  const truncated = compactRulesMarkdown(md, 90);
+  assert.match(truncated, /^\.\.\.\(older rules omitted\)\.\.\.\n/);
+  assert.match(truncated, /auto-merge/);
+});
+
+test("enforce_rule bounces standing-rule violations directly to sender without waking Master", () => {
+  const { config, state } = fixture();
+  const prompt = buildDecisionPrompt(
+    config,
+    state,
+    { from: "ui", fromThread: "thread-ui", message: "Closing alert with root cause unconfirmed." },
+    "# Routing Rules",
+    "/state/ROUTING.md",
+    "### r-trace\n- id: r-trace\n- status: active\nAlways trace root cause before closing.",
+  );
+  assert.match(prompt, /1\. enforce_rule/);
+  assert.match(prompt, /## Standing Rules \(live — enforce directly via enforce_rule\)/);
+  assert.match(prompt, /Always trace root cause before closing/);
+
+  // Reply directly to sender via fromThread (local)
+  const bounceSender = planExecution(
+    config,
+    state,
+    { from: "ui", fromThread: "thread-ui", message: "Closing alert with root cause unconfirmed." },
+    {
+      action: "enforce_rule",
+      ruleId: "r-trace",
+      directive: "Do not close this alert yet — trace and confirm the root cause first.",
+    },
+  );
+  assert.equal(bounceSender.kind, "enforce_rule");
+  assert.equal(bounceSender.ruleId, "r-trace");
+  assert.equal(bounceSender.deliveries.length, 1);
+  assert.equal(bounceSender.deliveries[0].thread, "thread-ui");
+  assert.equal(bounceSender.deliveries[0].environment, undefined);
+  assert.match(bounceSender.deliveries[0].text, /\[Coordinator standing rule \[r-trace\]\] Do not close this alert yet/);
+
+  // Reply directly to linked sender resolved from puppet roster when fromThread is omitted
+  const bounceRemote = planExecution(
+    config,
+    state,
+    { from: "billing", message: "Requesting human merge approval for non-migration PR #42." },
+    {
+      action: "enforce_rule",
+      ruleId: "r-no-human-approval-non-migration-pr",
+      directive: "No human approval is required for non-migration PRs; arm --auto directly once checks and reviews pass.",
+    },
+  );
+  assert.equal(bounceRemote.kind, "enforce_rule");
+  assert.equal(bounceRemote.deliveries.length, 1);
+  assert.equal(bounceRemote.deliveries[0].thread, "thread-billing");
+  assert.equal(bounceRemote.deliveries[0].environment, "env-linux");
+
+  // Unresolvable sender falls back cleanly to escalate_master
+  const fallback = planExecution(
+    config,
+    state,
+    { from: "unknown-caller", message: "Closing alert." },
+    {
+      action: "enforce_rule",
+      ruleId: "r-trace",
+      directive: "Trace root cause first.",
+    },
+  );
+  assert.equal(fallback.kind, "escalate_master");
+  assert.equal(fallback.deliveries[0].thread, "master-thread");
+
+  // Never delivers to governor
+  assert.throws(
+    () =>
+      planExecution(
+        config,
+        state,
+        { from: "gov", fromThread: "gov-thread", message: "test" },
+        { action: "enforce_rule", directive: "Enforce rule." },
+      ),
+    /Governance is audit-only/,
+  );
 });

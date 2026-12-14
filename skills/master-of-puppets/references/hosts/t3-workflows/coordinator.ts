@@ -2,6 +2,8 @@
 // Install alongside the adjacent mop/ directory (coordinator.mjs, local.json, ROUTING.md).
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
@@ -33,6 +35,21 @@ function readRoutingMarkdown(cfg) {
   const path = cfg.routingFile || defaultRoutingPath;
   if (!existsSync(path)) return { path, text: "" };
   return { path, text: readFileSync(path, "utf8") };
+}
+
+function readRulesMarkdown(cfg) {
+  const leaseDir = process.env.MACHINE_LEASE_DIR || join(homedir(), ".local", "state", "machine-leases");
+  const paths = Array.isArray(cfg.rulesFiles)
+    ? cfg.rulesFiles
+    : [join(leaseDir, "rules", "fleet.md"), join(leaseDir, "rules", "machine.md")];
+  const chunks = [];
+  for (const p of paths) {
+    if (p && existsSync(p)) {
+      const content = readFileSync(p, "utf8").trim();
+      if (content) chunks.push(content);
+    }
+  }
+  return { paths, text: chunks.join("\n\n") };
 }
 
 const prefix = "mop/" + bootConfig.space + "/";
@@ -332,6 +349,7 @@ const incomingSchema = Schema.Struct({
 
 const decisionSchema = Schema.Struct({
   action: Schema.Literals([
+    "enforce_rule",
     "escalate_master",
     "route_work",
     "launch_thread",
@@ -341,6 +359,8 @@ const decisionSchema = Schema.Struct({
     "update_puppet",
     "noop",
   ]),
+  directive: optStr,
+  ruleId: optStr,
   summary: optStr,
   reason: optStr,
   priority: optStr,
@@ -384,11 +404,12 @@ workflow(
         const cfg = yield* Effect.try(liveConfig);
         const state = normalizeState(Option.getOrNull(yield* stateEntry.get) ?? emptyState());
         const routing = yield* Effect.try(() => readRoutingMarkdown(cfg));
-        return { cfg, state, routing };
+        const rules = yield* Effect.try(() => readRulesMarkdown(cfg));
+        return { cfg, state, routing, rules };
       }),
     );
 
-    const { cfg, state, routing } = loaded;
+    const { cfg, state, routing, rules } = loaded;
     const decideLimit =
       Number.isInteger(cfg.decisionModel?.limit) && cfg.decisionModel.limit > 0
         ? cfg.decisionModel.limit
@@ -405,7 +426,7 @@ workflow(
         ...modelSpec(cfg.decisionModel),
         runtimeMode: "approval-required",
         timeout: decideTimeout,
-        brief: buildDecisionPrompt(cfg, state, incoming, routing.text, routing.path),
+        brief: buildDecisionPrompt(cfg, state, incoming, routing.text, routing.path, rules.text),
         returns: decisionSchema,
       }),
     );
