@@ -813,6 +813,14 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
   assert.match(src, /typeof rules\?\.text === "string" \? rules\.text : readRulesMarkdown\(cfg\)\.text/);
   assert.match(src, /routing\?\.text \?\? ""/);
+
+  // Verifier prompt instructs direct execution without spawning async delegate_task
+  const vPrompt = buildVerifierPrompt(config, {
+    prUrl: "https://github.com/owner/repo/pull/42",
+    summary: "Check PR",
+  });
+  assert.match(vPrompt, /Perform the verification directly yourself in this turn/);
+  assert.match(vPrompt, /do not spawn an async delegate_task/);
 });
 
 test("coord.py log summarizes routing runs, target load, queued waits, and paused runs", () => {
