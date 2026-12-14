@@ -500,16 +500,14 @@ workflow(
               });
               delivered += 1;
             } else if (isMaster && targetEnv) {
-              const outboxItem = makeOutboxItem({
-                runId: run.id,
-                label: decision.value.action,
-                index: i,
-                thread: targetThread,
-                environment: targetEnv,
-                text,
-                clientRequestId: "coord-" + run.id + "-" + i,
-                error: d.error || "Direct Master delivery failed",
-              });
+              const outboxItem = makeOutboxItem(
+                run.id,
+                decision.value.action,
+                i,
+                { thread: targetThread, environment: targetEnv, text },
+                d.error || "Direct Master delivery failed",
+                Date.now(),
+              );
               yield* entry(outboxKey(outboxItem.id)).set(outboxItem);
               yield* entry(key).set({
                 thread: targetThread,

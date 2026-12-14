@@ -821,6 +821,7 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   assert.match(src, /agent\("flush-batch"/);
   assert.match(src, /cfg\.relayModel \?\? cfg\.decisionModel/);
   assert.match(src, /mode: "auto"/);
+  assert.doesNotMatch(src, /makeOutboxItem\(\s*\{/);
 
   // Optional relayModel is preserved by validateConfig
   const relayCfg = validateConfig({
