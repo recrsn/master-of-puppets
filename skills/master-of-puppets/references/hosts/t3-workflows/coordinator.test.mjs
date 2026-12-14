@@ -814,10 +814,26 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
   assert.match(src, /typeof rules\?\.text === "string" \? rules\.text : readRulesMarkdown\(cfg\)\.text/);
   assert.match(src, /routing\?\.text \?\? ""/);
-  // Local busy threads steer via t3_thread_send(mode: "auto") instead of CLI queueing
-  assert.match(src, /\["thread", "show", "--json", targetThread\]/);
-  assert.match(src, /agent\("steer-" \+ label \+ "-" \+ i/);
+  // Decide runs full-access to send directly via t3_thread_send(mode: "auto") and records deliveries/outbox
+  assert.match(src, /agent\("decide",[\s\S]*?runtimeMode: "full-access"/);
+  assert.match(src, /"record-direct-deliveries"/);
+  assert.match(src, /agent\("send-" \+ label \+ "-" \+ i/);
   assert.match(src, /mode: "auto"/);
+
+  // Decision prompt includes direct-send instructions, Master route, forbidden governor, and runId
+  const directPrompt = buildDecisionPrompt(
+    config,
+    state,
+    { from: "watch", message: "Alert" },
+    "",
+    "",
+    "",
+    "run-123",
+  );
+  assert.match(directPrompt, /send any message deliveries directly via t3_thread_send/);
+  assert.match(directPrompt, /clientRequestId: "coord-run-123-<index>"/);
+  assert.match(directPrompt, /## Master route/);
+  assert.match(directPrompt, /## Forbidden governor thread \(NEVER message\)/);
 
   // Verifier prompt instructs direct execution without spawning async delegate_task
   const vPrompt = buildVerifierPrompt(config, {

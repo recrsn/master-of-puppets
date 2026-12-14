@@ -227,77 +227,35 @@ function deliver(cfg, label, messages, runId) {
           return yield* Effect.fail(sent.value.error || "Linked delivery failed");
         }
       } else {
-        const probe = yield* step(
-          label + "-" + i + "-probe",
-          json,
-          Effect.tryPromise(async () => {
-            try {
-              const { stdout } = await runCli(
-                currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
-                ["thread", "show", "--json", targetThread],
-                { timeout: 10000 },
-              );
-              const info = JSON.parse(stdout);
-              const status = info?.thread?.status;
-              return { busy: status === "running", status: status ?? null };
-            } catch {
-              return { busy: true, status: null };
-            }
+        const sent = yield* agent("send-" + label + "-" + i, {
+          project: currentCfg.project,
+          ...modelSpec(currentCfg.decisionModel),
+          runtimeMode: "full-access",
+          timeout: "5 minutes",
+          brief:
+            "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result (including delivery from the tool response). Do nothing else.\n" +
+            JSON.stringify({
+              threadId: targetThread,
+              mode: "auto",
+              clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+              message: msg.text,
+            }),
+          returns: Schema.Struct({
+            delivered: Schema.Boolean,
+            delivery: Schema.optionalKey(Schema.String),
+            messageId: Schema.optionalKey(Schema.String),
+            error: Schema.optionalKey(Schema.String),
           }),
-        );
-        if (probe.busy) {
-          const sent = yield* agent("steer-" + label + "-" + i, {
-            project: currentCfg.project,
-            ...modelSpec(currentCfg.decisionModel),
-            runtimeMode: "full-access",
-            timeout: "5 minutes",
-            brief:
-              "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result (including delivery from the tool response). Do nothing else.\n" +
-              JSON.stringify({
-                threadId: targetThread,
-                mode: "auto",
-                clientRequestId: "coord-" + runId + "-" + label + "-" + i,
-                message: msg.text,
-              }),
-            returns: Schema.Struct({
-              delivered: Schema.Boolean,
-              delivery: Schema.optionalKey(Schema.String),
-              messageId: Schema.optionalKey(Schema.String),
-              error: Schema.optionalKey(Schema.String),
-            }),
-          });
-          if (!sent.value.delivered) {
-            return yield* Effect.fail(sent.value.error || "Local auto-mode delivery failed");
-          }
-          receipt = {
-            ...targetMsg,
-            status: "accepted",
-            delivery: sent.value.delivery ?? "auto",
-            messageId: sent.value.messageId ?? null,
-          };
-        } else {
-          receipt = yield* step(
-            label + "-" + i + "-send",
-            json,
-            Effect.tryPromise(async () => {
-              const { stdout } = await runCli(
-                currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
-                ["thread", "send", "--json", targetThread, msg.text],
-                { timeout: 30000 },
-              );
-              const sent = JSON.parse(stdout);
-              if (sent.threadId !== targetThread || !sent.messageId)
-                throw new Error("Unknown local delivery result");
-              return {
-                ...targetMsg,
-                status: "accepted",
-                delivery: sent.delivery ?? "auto",
-                runId: sent.runId ?? null,
-                messageId: sent.messageId,
-              };
-            }),
-          );
+        });
+        if (!sent.value.delivered) {
+          return yield* Effect.fail(sent.value.error || "Local auto-mode delivery failed");
         }
+        receipt = {
+          ...targetMsg,
+          status: "accepted",
+          delivery: sent.value.delivery ?? "auto",
+          messageId: sent.value.messageId ?? null,
+        };
         delivered += 1;
       }
 
@@ -397,6 +355,25 @@ const incomingSchema = Schema.Struct({
   ),
 });
 
+const directDeliverySchema = Schema.Struct({
+  thread: Schema.String,
+  environment: optStr,
+  label: optStr,
+  text: optStr,
+  status: Schema.Literals(["accepted", "failed"]),
+  delivery: optStr,
+  messageId: optStr,
+  error: optStr,
+});
+
+const DIRECT_SEND_ACTIONS = new Set([
+  "enforce_rule",
+  "escalate_master",
+  "route_work",
+  "scout_alert",
+  "deployment_watch",
+]);
+
 const decisionSchema = Schema.Struct({
   action: Schema.Literals([
     "enforce_rule",
@@ -437,6 +414,7 @@ const decisionSchema = Schema.Struct({
   requesterEnvironment: optStr,
   op: optStr,
   thread: optStr,
+  deliveries: Schema.optionalKey(Schema.Array(directDeliverySchema)),
 });
 
 workflow(
@@ -477,12 +455,99 @@ workflow(
       agent("decide", {
         project: cfg.project,
         ...modelSpec(cfg.decisionModel),
-        runtimeMode: "approval-required",
+        runtimeMode: "full-access",
         timeout: decideTimeout,
-        brief: buildDecisionPrompt(cfg, state, incoming, routingText, routingPath, rulesText),
+        brief: buildDecisionPrompt(cfg, state, incoming, routingText, routingPath, rulesText, run.id),
         returns: decisionSchema,
       }),
     );
+
+    const directDeliveries = decision.value.deliveries;
+    if (
+      DIRECT_SEND_ACTIONS.has(decision.value.action) &&
+      Array.isArray(directDeliveries) &&
+      directDeliveries.length > 0
+    ) {
+      const recorded = yield* step(
+        "record-direct-deliveries",
+        json,
+        Effect.gen(function* () {
+          const currentCfg = yield* Effect.try(liveConfig);
+          let delivered = 0;
+          let outboxed = 0;
+          const retryMessages = [];
+          for (const [i, d] of directDeliveries.entries()) {
+            const key = "delivery/" + run.id + "/" + decision.value.action + "/" + i;
+            const env = normalizeEnvironment(d.environment, currentCfg.environment);
+            const isMaster =
+              isMasterDestination(cfg, d) || isMasterDestination(currentCfg, d);
+            const targetThread = isMaster ? currentCfg.master.thread : d.thread;
+            const targetEnv = normalizeEnvironment(
+              isMaster ? currentCfg.master.environment : env,
+              currentCfg.environment,
+            );
+            const text = d.text || decision.value.summary || incoming.message;
+            const label = d.label || decision.value.action;
+            if (d.status === "accepted") {
+              yield* entry(key).set({
+                thread: targetThread,
+                ...(targetEnv ? { environment: targetEnv } : {}),
+                label,
+                text,
+                status: "accepted",
+                delivery: d.delivery ?? "auto",
+                messageId: d.messageId ?? null,
+              });
+              delivered += 1;
+            } else if (isMaster && targetEnv) {
+              const outboxItem = makeOutboxItem({
+                runId: run.id,
+                label: decision.value.action,
+                index: i,
+                thread: targetThread,
+                environment: targetEnv,
+                text,
+                clientRequestId: "coord-" + run.id + "-" + i,
+                error: d.error || "Direct Master delivery failed",
+              });
+              yield* entry(outboxKey(outboxItem.id)).set(outboxItem);
+              yield* entry(key).set({
+                thread: targetThread,
+                environment: targetEnv,
+                label,
+                text,
+                status: "queued_outbox",
+                delivery: "outbox",
+                outboxId: outboxItem.id,
+                lastError: outboxItem.lastError,
+              });
+              outboxed += 1;
+            } else {
+              retryMessages.push({
+                thread: targetThread,
+                ...(targetEnv ? { environment: targetEnv } : {}),
+                label,
+                text,
+              });
+            }
+          }
+          return { delivered, outboxed, retryMessages };
+        }),
+      );
+      let delivered = recorded.delivered;
+      let outboxed = recorded.outboxed;
+      if (recorded.retryMessages.length > 0) {
+        const retried = yield* deliver(cfg, decision.value.action, recorded.retryMessages, run.id);
+        delivered += retried.delivered;
+        outboxed += retried.outboxed;
+      }
+      return {
+        status: outboxed > 0 && delivered === 0 ? "outboxed" : "delivered",
+        action: decision.value.action,
+        delivered,
+        outboxed,
+      };
+    }
 
     const plan = yield* step(
       "plan",
