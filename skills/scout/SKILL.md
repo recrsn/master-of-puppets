@@ -201,7 +201,10 @@ The types and their fields are in scouts.md, "Messages". In short:
   - the suspected change (PR, SHA, deploy time against onset);
   - your read-only diagnosis: the first failed phase, the cause with
     evidence (log lines, metrics, file:line), the customer impact, and the
-    proposed fix. Diagnose before you alert when the reads take minutes;
+    proposed fix. Never close or escalate a failure with only a surface status
+    code or wrapper error (for example HTTP 502/503 or a generic gateway
+    error); trace the upstream service or proxy logs first to determine why it
+    failed. Diagnose before you alert when the reads take minutes;
     send the alert first and the diagnosis as an UPDATE when they take longer;
   - the proposed owner type.
 - `UPDATE — <name> — <fingerprint> — <escalated|threshold|recovered ...>`

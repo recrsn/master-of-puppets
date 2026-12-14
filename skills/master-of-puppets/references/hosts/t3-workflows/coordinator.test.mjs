@@ -792,3 +792,68 @@ test("enforce_rule bounces standing-rule violations directly to sender without w
     /Governance is audit-only/,
   );
 });
+
+test("route_work suppresses self-loops and decision prompt routes FYI notices to noop", () => {
+  const { config, state } = fixture();
+  const selfLoop = planExecution(
+    config,
+    state,
+    { from: "ui", fromThread: "thread-ui", message: "Triage result: already merged." },
+    { action: "route_work", targetPuppet: "ui", summary: "Triage result" },
+  );
+  assert.equal(selfLoop.kind, "noop");
+  assert.equal(selfLoop.deliveries.length, 0);
+  assert.match(selfLoop.reason, /Self-loop/);
+
+  const prompt = buildDecisionPrompt(config, state, { from: "watch", message: "Record only, FYI." });
+  assert.match(prompt, /Never route a message back to the sender's own thread/);
+  assert.match(prompt, /record-only notice.*never escalate_master/i);
+});
+
+test("coord.py log summarizes routing runs, target load, queued waits, and paused runs", () => {
+  const out = execFileSync(
+    "python3",
+    [
+      "-c",
+      `
+import importlib.util, io, json, sys
+from contextlib import redirect_stdout
+from datetime import datetime, timezone
+spec = importlib.util.spec_from_file_location("coord", "mop/coord.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+def fake_t3(cfg, *args):
+    if args == ("list",):
+        return [
+            {"runId": "r1", "workflow": "mop-demo", "status": "completed", "startedAt": now, "result": {"status": "delivered", "action": "scout_alert"}},
+            {"runId": "r2", "workflow": "mop-demo", "status": "waiting", "startedAt": now, "detail": "queue mop-demo-deciders"},
+            {"runId": "r3", "workflow": "mop-demo", "status": "paused", "startedAt": now, "detail": "5m timeout", "pauses": 1, "updatedAt": now},
+            {"runId": "other", "workflow": "unrelated", "status": "completed", "startedAt": now},
+        ]
+    if args == ("store", "list", "mop/demo/delivery/"):
+        return [
+            {"key": "mop/demo/delivery/r1/scout_alert/0", "value": {"thread": "thread-ui", "label": "alert-ui", "text": "P2 alert on ui"}},
+            {"key": "mop/demo/delivery/r1/scout_alert/1", "value": {"thread": "master-thread", "label": "alert-master", "text": "P2 alert master"}},
+        ]
+    raise AssertionError(args)
+mod.load_config = lambda: {"space": "demo"}
+mod.t3 = fake_t3
+sys.argv = ["coord.py", "log", "--hours", "4", "--limit", "10"]
+buf = io.StringIO()
+with redirect_stdout(buf):
+    mod.main()
+data = json.loads(buf.getvalue())
+assert data["totalRuns"] == 3, data
+assert data["byStatus"] == {"completed": 1, "waiting": 1, "paused": 1}, data
+assert data["byTarget"] == {"alert-ui": 1, "alert-master": 1}, data
+assert len(data["queued"]) == 1 and data["queued"][0]["detail"] == "queue mop-demo-deciders", data
+assert len(data["paused"]) == 1 and data["paused"][0]["runId"] == "r3", data
+assert len(data["recent"]) == 3, data
+print("OK")
+`,
+    ],
+    { cwd: new URL(".", import.meta.url), encoding: "utf8" },
+  );
+  assert.equal(out.trim(), "OK");
+});

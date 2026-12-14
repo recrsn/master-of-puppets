@@ -1,6 +1,6 @@
 ---
 name: governor
-description: Ambient fleet-ops and governance daemon for a hybrid multi-agent fleet. Runs scheduled passes across one or more coordinators and their active workstreams (local and linked remote machines) to detect stalls, planned-but-unstarted work, unreported blockers, PR-watch drift, rule violations and workload imbalance. Nudges stalled threads, sends rebalancing directives to coordinators, and escalates only high-signal items to the master or user. Does not write product code or own PRs. Use when asked to act as the governor, ops daemon, or TPM governance thread.
+description: Ambient fleet-ops and governance daemon for a hybrid multi-agent fleet. Runs scheduled passes across one or more coordinators and their active workstreams (local and linked remote machines) to detect stalls, planned-but-unstarted work, unreported blockers, PR-watch drift, rule violations, routing-log mis-routing or overloads, and workload imbalance. Nudges stalled threads, sends rebalancing directives to coordinators, and escalates only high-signal items to the master or user. Does not write product code or own PRs. Use when asked to act as the governor, ops daemon, or TPM governance thread.
 ---
 
 # Governor
@@ -82,12 +82,22 @@ Run each pass quietly and systematically:
    - **Workflow-coordinator hosts:** when a host runs the stateless
      decision-model workflow coordinator
      ([t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)),
-     replace coordinator-thread liveness checks with `t3 workflow list --json`
-     and `python3 -I ~/.t3/workflows/mop/coord.py state` health checks (failed or
-     hung `mop-*` / verifier runs, paused runs, uncertain deliveries, drift
-     between `coord.py state` puppets/rules and `~/.t3/workflows/mop/ROUTING.md`,
-     or parked/unowned active streams) and check/flush pending Master outbox
-     items (`coord.py outbox list` / `flush`) when the Master host is reachable.
+     replace coordinator-thread liveness checks with `t3 workflow list --json`,
+     `python3 -I ~/.t3/workflows/mop/coord.py state`, and
+     `python3 -I ~/.t3/workflows/mop/coord.py log --hours 4` health checks
+     (failed or hung `mop-*` / verifier runs, paused runs, uncertain
+     deliveries, drift between `coord.py state` puppets/rules and
+     `~/.t3/workflows/mop/ROUTING.md`, or parked/unowned active streams) and
+     check/flush pending Master outbox items (`coord.py outbox list` / `flush`)
+     when the Master host is reachable. Inspect the routing log
+     (`coord.py log` / `mop/<space>/delivery/`) on every pass for
+     **mis-routing** (wrong domain owner, self-loops back to the sender,
+     unnecessary Master escalations on FYI/routine updates, or topic drift) and
+     **overloads** (alert/message bursts to one puppet, duplicate escalations
+     or verification requests, decider/verifier pool queue backups, repeated
+     paused/retried runs, or growing Master outbox backlogs). When found,
+     update or direct updates to `ROUTING.md` / puppet topics / pool
+     concurrency, dedupe noisy alerts, or split/spin out overloaded streams.
      Stay silent during normal operation — the coordinator never wakes
      Governance. Inspect active threads, unresolved blockers, missed check-ins,
      and delivery history on the scheduled audit, and intervene only on a
@@ -121,12 +131,21 @@ Run each pass quietly and systematically:
      in chat without a persisted `[Rule <id>]` in `rules/*.md`, and route the
      corrective action to the owning coordinator. (Do not also run a general
      `compliance` scout for these same checks.)
-3. **Evaluate workload balance** (use judgement — never be overeager to split):
-   - **Overloaded:** sustained load across genuinely distinct subdomains, or a
+3. **Audit routing log and evaluate workload balance** (use judgement — never be overeager to split):
+   - **Mis-routing:** inspect recent coordinator routing/delivery logs (via
+     `coord.py log` on workflow-coordinator hosts, or recent coordinator
+     routing/ledger history on thread-coordinator hosts) for messages landing on
+     the wrong domain owner, self-loops, unnecessary Master escalations on
+     FYI/routine updates, or stale topic ownership. Send a routing/topic update
+     directive to the owning coordinator (or Master when `ROUTING.md` needs
+     updating).
+   - **Overloaded:** sustained load across genuinely distinct subdomains, a
      standing workstream mixing live P1/P2 alert triage with a deep multi-PR
-     goal. Send a split, Goal spin-out
-     ([Goal Protocol](../coordinator/SKILL.md#goal-protocol)), or routing
-     directive to the owning coordinator.
+     goal, or routing-log overload signals (message/alert bursts to one thread,
+     duplicate escalations, or persistent decider/verifier queue waits). Send a
+     split, Goal spin-out
+     ([Goal Protocol](../coordinator/SKILL.md#goal-protocol)), dedupe, or
+     routing/concurrency directive to the owning coordinator.
    - **Underloaded / persistently idle:** threads sitting idle across
      consecutive passes with no standing standby mandate. Send a consolidation
      or cleanup directive to the owning coordinator. Respect any explicit

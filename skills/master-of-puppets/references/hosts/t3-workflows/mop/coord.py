@@ -1,5 +1,7 @@
 """Thin CLI for the stateless decision-model T3 workflow coordinator."""
 import argparse
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -78,6 +80,10 @@ def main():
 
     sub.add_parser("state", help="Print live puppets, rules, and ROUTING.md path")
 
+    s_log = sub.add_parser("log", help="Summarize recent routing runs and deliveries for mis-routing or overload audits")
+    s_log.add_argument("--hours", type=float, default=4.0, help="Lookback window in hours (default: 4)")
+    s_log.add_argument("--limit", type=int, default=30, help="Maximum recent routing entries to include (default: 30)")
+
     s_out = sub.add_parser("outbox", help="Inspect, acknowledge, or flush queued Master outbox items")
     s_out.add_argument("op", choices=["list", "ack", "flush"])
     s_out.add_argument("ids", nargs="*", help="Outbox item IDs (for ack/flush)")
@@ -95,6 +101,103 @@ def main():
         state = next((r["value"] for r in rows if r["key"] == path), {"revision": 0, "puppets": {}, "rules": []})
         routing_file = cfg.get("routingFile") or str(ROOT / "ROUTING.md")
         print(json.dumps({"routingFile": routing_file, "state": state}, indent=2))
+        return
+
+    if a.cmd == "log":
+        now = datetime.now(timezone.utc)
+        cutoff = now - timedelta(hours=max(0.0, a.hours))
+        runs = t3(cfg, "list")
+        if not isinstance(runs, list):
+            runs = []
+        deliv_prefix = "mop/" + cfg["space"] + "/delivery/"
+        deliv_rows = t3(cfg, "store", "list", deliv_prefix)
+        if not isinstance(deliv_rows, list):
+            deliv_rows = []
+        by_run = {}
+        for row in deliv_rows:
+            key = row.get("key", "")
+            val = row.get("value")
+            if not key.startswith(deliv_prefix) or not isinstance(val, dict):
+                continue
+            parts = key[len(deliv_prefix):].split("/")
+            if len(parts) < 3:
+                continue
+            run_id, action = parts[0], parts[1]
+            by_run.setdefault(run_id, []).append((action, val))
+
+        def parse_ts(ts):
+            if not isinstance(ts, str) or not ts:
+                return None
+            try:
+                return datetime.fromisoformat(ts.replace("Z", "+00:00"))
+            except ValueError:
+                return None
+
+        in_window = []
+        for r in runs:
+            if not isinstance(r, dict):
+                continue
+            name = r.get("workflow", "")
+            if name != wf and not name.startswith(wf + "-"):
+                continue
+            started = parse_ts(r.get("startedAt"))
+            if started is not None and started < cutoff and r.get("status") not in ("waiting", "running", "paused"):
+                continue
+            in_window.append(r)
+
+        by_status = Counter()
+        by_action = Counter()
+        by_target = Counter()
+        queued = []
+        paused = []
+        recent = []
+
+        for r in in_window:
+            status = r.get("status") or "unknown"
+            by_status[status] += 1
+            run_id = r.get("runId")
+            deliveries = by_run.get(run_id, [])
+            res = r.get("result") if isinstance(r.get("result"), dict) else {}
+            action = res.get("action") or (deliveries[0][0] if deliveries else res.get("status") or status)
+            by_action[action] += 1
+            labels = []
+            targets = []
+            snippet = ""
+            for _, d in deliveries:
+                lbl = d.get("label") or d.get("thread") or "unknown"
+                labels.append(lbl)
+                targets.append(d.get("thread") or lbl)
+                by_target[lbl] += 1
+                if not snippet and isinstance(d.get("text"), str):
+                    snippet = d["text"][:160]
+            if status in ("waiting", "running"):
+                started = parse_ts(r.get("startedAt"))
+                wait_s = int((now - started).total_seconds()) if started else None
+                queued.append({"runId": run_id, "workflow": r.get("workflow"), "status": status, "detail": r.get("detail"), "waitSeconds": wait_s})
+            if status == "paused":
+                paused.append({"runId": run_id, "workflow": r.get("workflow"), "detail": r.get("detail"), "pauses": r.get("pauses"), "updatedAt": r.get("updatedAt")})
+            if len(recent) < max(0, a.limit):
+                recent.append({
+                    "runId": run_id,
+                    "workflow": r.get("workflow"),
+                    "startedAt": r.get("startedAt"),
+                    "status": status,
+                    "action": action,
+                    "labels": labels,
+                    "targets": targets,
+                    "summary": snippet or res.get("reason") or r.get("detail") or "",
+                })
+
+        print(json.dumps({
+            "windowHours": a.hours,
+            "totalRuns": len(in_window),
+            "byStatus": dict(by_status),
+            "byAction": dict(by_action),
+            "byTarget": dict(by_target.most_common()),
+            "queued": queued,
+            "paused": paused,
+            "recent": recent,
+        }, indent=2))
         return
 
     if a.cmd == "outbox":

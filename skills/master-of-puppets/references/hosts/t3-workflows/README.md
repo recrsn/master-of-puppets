@@ -95,6 +95,7 @@ python3 -I "$coord" puppet unpark ui
 python3 -I "$coord" puppet remove ui
 python3 -I "$coord" rule add urgent-billing --match "any billing outage" --target billing --severity P0
 python3 -I "$coord" state
+python3 -I "$coord" log --hours 4 --limit 30
 ```
 
 ## Linked environments & Master outbox
