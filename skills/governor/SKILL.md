@@ -91,8 +91,10 @@ Run each pass quietly and systematically:
      check/flush pending Master outbox items (`coord.py outbox list` / `flush`)
      when the Master host is reachable. Inspect the routing log
      (`coord.py log` / `mop/<space>/delivery/`) on every pass for
-     **mis-routing** (wrong domain owner, self-loops back to the sender,
-     unnecessary Master escalations on FYI/routine updates, or topic drift) and
+     **mis-routing** (wrong domain owner, production incidents/alerts sent to
+     active `goal` threads outside post-deploy monitoring, self-loops back to
+     the sender, unnecessary Master escalations on FYI/routine updates, or
+     topic drift) and
      **overloads** (alert/message bursts to one puppet, duplicate escalations
      or verification requests, decider/verifier pool queue backups, repeated
      paused/retried runs, or growing Master outbox backlogs). When found,
@@ -135,8 +137,10 @@ Run each pass quietly and systematically:
    - **Mis-routing:** inspect recent coordinator routing/delivery logs (via
      `coord.py log` on workflow-coordinator hosts, or recent coordinator
      routing/ledger history on thread-coordinator hosts) for messages landing on
-     the wrong domain owner, self-loops, unnecessary Master escalations on
-     FYI/routine updates, or stale topic ownership. Send a routing/topic update
+     the wrong domain owner, production incidents/alerts sent to active `goal`
+     threads outside post-deploy monitoring, self-loops, unnecessary Master
+     escalations on FYI/routine updates, or stale topic ownership. Send a
+     routing/topic update
      directive to the owning coordinator (or Master when `ROUTING.md` needs
      updating).
    - **Overloaded:** sustained load across genuinely distinct subdomains, a

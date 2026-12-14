@@ -809,6 +809,7 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   const prompt = buildDecisionPrompt(config, state, { from: "watch", message: "Record only, FYI." });
   assert.match(prompt, /Never route a message back to the sender's own thread/);
   assert.match(prompt, /record-only notice.*never escalate_master/i);
+  assert.match(prompt, /Do NOT route production incidents or scout alerts to active goal threads \(role=goal\) unless the goal is explicitly in its post-deploy monitoring phase/);
   // Source guards coordinator.ts against pre-upgrade load snapshots lacking rules
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
   assert.match(src, /typeof rules\?\.text === "string" \? rules\.text : readRulesMarkdown\(cfg\)\.text/);

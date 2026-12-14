@@ -12,7 +12,7 @@ choose one of the supported actions, and executes it deterministically.
 2. **Blocker or needs decision (`escalate_master`)** → escalate genuine blockers or decisions not settled by standing rules to Master (`t3 thread send` locally, or linked `t3_thread_send` via MCP when Master is on another environment).
 3. **Work item from Master (`route_work`)** → route to the matching active WS / Goal per `ROUTING.md` and live puppet state (bounce to Master if unroutable or parked).
 4. **Goal / WS / Scout launch op (`launch_thread`)** → directly start the thread (`t3 thread start` locally, or linked `t3_thread_launch` via MCP), register the new puppet and its topics in live state, and notify Master so `ROUTING.md` stays up to date.
-5. **Scout alert (`scout_alert`)** → send to the domain WS / Goal; also notify Master for high severity (`P0` or per `ROUTING.md`) or when no active owner exists.
+5. **Scout alert (`scout_alert`)** → send to the owning standing workstream (`ws`) — do not route production incidents or scout alerts to active `goal` threads unless the goal is explicitly in its post-deploy monitoring phase and the alert directly concerns its monitored rollout; also notify Master for high severity (`P0` or per `ROUTING.md`) or when no active owner exists.
 6. **PR ready by WS / Goal (`verify_pr`)** → start the configured verifier subagent (`T3.agent` with full repo/PR access and your configured provider/model) and return the verdict and findings to the requesting Goal / WS.
 7. **Deploy request & deployment watch (`deployment_watch`)** → route deploy watches to an active watcher scout configured in `ROUTING.md` / roster; notify Master for deploy requests (release decision/approval) or when no active watcher scout is available.
 
