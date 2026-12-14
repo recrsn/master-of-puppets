@@ -29,6 +29,10 @@ Below, `puppet.py` means
    Keep credentials out of the registry.
 3. Confirm your standby state briefly when the user starts you, then wait
    quietly for bounded requests.
+4. **Weekly successor rotation:** rotate to a fresh helper successor every 7
+   days ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation))
+   between requests — update `coordinator.py helper set` to the new thread ID
+   and retire the old thread.
 
 ## 2. Handling requests
 

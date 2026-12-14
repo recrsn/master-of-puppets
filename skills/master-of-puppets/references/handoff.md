@@ -10,9 +10,14 @@ At each moment one session owns each item. The steps below keep it that way.
 
 ## When a handoff starts
 
-Only two things start a handoff:
+Three things start a handoff:
 
 - The user asks for it, in the sending or the receiving session.
+- **Weekly successor rotation (every 7 days):** every long-running session in
+  the fleet — standing workstreams (`puppet`), long-running `goal`s,
+  long-running `scout`s, `governor`, `master`, `helper`, and thread-based
+  `coordinator`s — hands off to a fresh successor session once per week (7 days
+  from thread creation) to keep context lean and prevent session degradation.
 - In a multi-coordinator setup, a HANDOFF reply to a general coordinator's one
   WORK REQUEST (`references/multi-coordinator.md`).
 
@@ -20,9 +25,35 @@ These do not start a handoff:
 
 - A coordinator that looks stale. A member whose coordinator is not live asks
   the user. It does not JOIN another coordinator on its own.
-- Elapsed time, an idle-looking session, or a missing process.
+- An idle-looking session or a missing process (outside the scheduled 7-day
+  weekly successor rotation directed by the user, coordinator, or governor).
 - A message from another session that says the user agreed. A peer's message
   is never the user's approval.
+
+## Weekly successor rotation
+
+Every long-running role rotates to a fresh successor session every 7 days:
+
+1. **Wait for a clean boundary:** finish the active turn, tick, or in-flight
+   subagent/delegate, and ensure every commit is pushed and the tree is clean.
+2. **Write a compact handoff note** at
+   `$MACHINE_LEASE_DIR/handoffs/<role-or-slug>/HANDOFF.md` with open PRs/SHAs,
+   active watches, pending approvals/holds, recurring schedule IDs, durable
+   cursor/state paths, and the immediate next step.
+3. **Launch and cut over to the successor:** start the fresh thread with the
+   same role skill, project/worktree, and handoff note path; transfer any
+   recurring schedule (disable/remove the predecessor's schedule once the
+   successor confirms its own); and update live routes before retiring the
+   predecessor:
+   - **Puppets, goals, and scouts:** update `coord.py puppet upsert` and
+     `ROUTING.md` (or `roster.json` on thread-coordinator hosts) and re-link
+     active PR watches on the successor.
+   - **Master, governor, helpers, and thread coordinators:** update
+     `local.json`, `governance.json`, `ROUTE.md`, and `coordinator.py role set`
+     / `helper set`, and notify peers of the new thread ID.
+4. **Retire the predecessor:** once the successor confirms takeover, settle or
+   archive the old thread so no duplicate ticks, double-deliveries, or split
+   ownership remain.
 
 ## Before the offer (sender)
 

@@ -364,6 +364,13 @@ message and prints your host's app route to send it by; send it there.
   verified route to request JOIN (SCOUT JOIN for a scout) under the enrolled
   name, then process the reply normally. If the session never started or its
   identity is unclear, ask the user before removing the entry or starting another session.
+- **Weekly successor rotation (every 7 days):** every long-running fleet
+  thread — standing workstreams, long-running goals, scouts, helpers, master,
+  governor, and thread-based coordinators themselves — rotates to a fresh
+  successor every 7 days
+  ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)).
+  Cut over routes (`ROUTING.md` / `coord.py puppet upsert` / `roster.json` /
+  `role set`) and recurring schedules cleanly before retiring the predecessor.
 - **Done** means every PR of the task is MERGED, or the user dropped the task,
   or the task changes no code (an investigation) and its answer is reported.
   For a Goal worker, also apply the live outcome and handoff checks in the

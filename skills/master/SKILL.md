@@ -45,6 +45,11 @@ Below, `puppet.py` means
    scout.
 4. After a handoff, reconcile open request IDs and pending approvals with
    their durable status and current owner evidence before reporting.
+5. **Weekly successor rotation:** hand off to a fresh `master` successor every
+   7 days ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation))
+   at a clean boundary — write the pending-approvals ledger to the handoff
+   note, update `local.json` / `governance.json` / `role set` routes across
+   hosts, notify peers of the new thread ID, and retire the old thread.
 
 ## 2. Pending User Approvals and decision routing
 

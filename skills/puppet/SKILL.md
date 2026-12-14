@@ -366,7 +366,15 @@ task is not a session and has no enrollment line. Before you start one, read
 "Members": when you may start one, the preflight, the limits, and the
 `CLOUD TASK` message you send.
 
-## 7. Leave, or go idle
+## 7. Leave, go idle, or rotate weekly
+
+**Weekly successor rotation:** every standing workstream and long-running Goal
+must hand off to a fresh successor every 7 days
+([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)).
+Wait for a clean boundary (commits pushed, tree clean, no active subagent),
+write `$MACHINE_LEASE_DIR/handoffs/<slug>/HANDOFF.md`, cut over routes and PR
+watches to the successor, and retire the old thread once the successor confirms
+takeover.
 
 ### Goal Protocol
 

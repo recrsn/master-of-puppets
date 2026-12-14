@@ -130,6 +130,15 @@ Run each pass quietly and systematically:
      that have not sent `LEAVE` or settled to the owning coordinator. Leave
      routine clean-worktree fast-forwards (`--refresh-idle-worktrees`) and
      routine roster `STATUS?` checks to the coordinator.
+   - **Weekly successor rotation (`>= 7 days` old):** every long-running fleet
+     thread — standing workstreams, long-running goals, scouts, helpers,
+     master, thread coordinators, and the governor itself — must hand off to a
+     fresh successor every 7 days
+     ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)).
+     On each pass, flag any active thread `>= 7 days` old and direct a clean
+     successor rotation at the next safe boundary (updating `ROUTING.md` /
+     `coord.py puppet upsert` / role routes and retiring the predecessor's
+     schedule once the successor confirms takeover).
    - **Operational & rulebook compliance (default owner):** catch missing
      `DEPLOY REQUEST`s, unverified drafts marked Ready when verification is
      required, unquoted approval claims, or standing user directives broadcast

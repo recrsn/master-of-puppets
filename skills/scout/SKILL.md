@@ -246,4 +246,4 @@ The dashboard shows that you are paused. When sends work again, run
 ## 5. End
 
 - **Target-bound scout:** when the end condition holds, send `DONE` with its evidence, resolve your open alerts, then send `LEAVE — <name>`.
-- **Long-running scout:** never LEAVE on its own. It stops only when its coordinator or the user says so.
+- **Long-running scout:** never LEAVE on its own. It stops only when its coordinator or the user says so, or during its **weekly successor rotation (every 7 days)** ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)) — write the handoff note with watch state/cursor path and schedule ID, update `ROUTING.md` / `coord.py puppet upsert` (or `SCOUT JOIN`), disable the predecessor's recurring tick once the successor arms its own, and retire the old thread.
