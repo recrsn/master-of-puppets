@@ -3,14 +3,28 @@
 ## Check local routing first
 
 Inside T3 Code, if `~/.t3/workflows/mop/ROUTE.md` exists, read it before
-enrollment, reporting, dispatch or health checks. It selects the local workflow
-and supersedes coordinator thread messages, fallback tells, heartbeat checks
-and coordinator restarts throughout the skills. Governance audits silently on schedule. Never wake it
-for activity or use it as a delivery destination. Route actionable reports to
-owners and unresolved decisions or missing routes to the master. Keep holds, approvals, watches and leases in force.
-Do not start a second coordinator or wake paused work.
+enrollment, reporting, dispatch or health checks. It selects the local stateless
+decision-model workflow coordinator (`mop/coord.py` + `mop/ROUTING.md`) and
+supersedes coordinator thread messages, fallback tells, heartbeat checks and
+coordinator restarts throughout the skills.
 
-For installation and workflow routing details, read the [workflow coordinator guide](t3-workflows/README.md).
+On workflow-coordinator hosts:
+- Send plain messages with `python3 -I ~/.t3/workflows/mop/coord.py send "<message>"`
+  (add `--pr-url <https-url>` for PR verification). Inspect or adjust live state
+  with `coord.py state`, `coord.py puppet upsert|park|unpark|remove`, and
+  `coord.py rule add|remove`.
+- Master maintains `~/.t3/workflows/mop/ROUTING.md`, which the decision model
+  reads live on every run to choose one action: `escalate_master`, `route_work`,
+  `launch_thread`, `scout_alert`, `verify_pr`, `deployment_watch`,
+  `update_puppet`, or `noop`.
+- Cross-machine delivery uses T3's native linked-environment MCP tools
+  (`t3_thread_send` / `t3_thread_launch`) automatically when an `environment` ID
+  is configured.
+- Governance audits silently on schedule; never wake it for activity or use it
+  as a delivery destination. Keep holds, approvals and watches in force. Do not
+  start a second coordinator or wake paused work.
+
+For configuration, actions and CLI usage, read the [workflow coordinator guide](t3-workflows/README.md).
 
 Read this when your host is T3 Code ([README.md](README.md) tells you how to
 find your host). T3 Code runs Claude, Codex and other providers, for example

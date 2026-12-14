@@ -83,11 +83,14 @@ Your scout state file stays as it is.
 
 Start every automatic tick quietly. Run the checks and record the result in
 watch state. If nothing needs reporting, finish without a local recap.
-Send required alerts and requested reports to their recipients. When reporting
-to a routed or workflow coordinator, emit one alert per domain using an exact
-configured route key (never invent umbrella topics), and use `update` or stay
-quiet for routine all-clear ticks — never send `blocker` for an informational
-green tick.
+Send required alerts and requested reports to their recipients. On T3
+workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), send alerts via
+`python3 -I ~/.t3/workflows/mop/coord.py send "<alert>"` (`scout_alert` routes
+to the matching domain WS/Goal per `ROUTING.md` and live state, and also
+notifies Master for `P0` / high severity or unowned alerts). Stay quiet on
+routine all-clear ticks — never send informational green ticks or wake
+Governance. Watcher scouts may also receive `deployment_watch` briefs from the
+coordinator when a deploy or release needs observation.
 Answer direct human questions and escalate an unacknowledged P0 as in section 3.
 
 Use the helper commands below. Consult local `--help` for the installed version.
@@ -207,7 +210,8 @@ The types and their fields are in scouts.md, "Messages". In short:
 - `DONE — <name> — <target> — <end condition met> — <evidence>`
 
 **Routing:**
-- Send every ALERT, UPDATE, GAP and DONE to your coordinator.
+- Send every ALERT, UPDATE, GAP and DONE to your coordinator (via
+  `~/.t3/workflows/mop/coord.py send` on T3 workflow-coordinator hosts).
 - When a dedicated Security Coordinator also runs on the machine, route every
   P0, all `security`-class messages, and any credential expiry that blinds a
   security target to it as well ([multi-coordinator.md](../master-of-puppets/references/multi-coordinator.md), "Scout routing").

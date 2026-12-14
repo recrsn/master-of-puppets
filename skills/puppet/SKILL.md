@@ -190,11 +190,11 @@ Preserve required checks, branch protections and git hooks.
   keep the PR in draft, address the gaps, validate the corrections, push and
   send a new request. A silent or delayed coordinator never authorizes
   self-verification or marking a draft PR Ready; keep the PR in draft and wait
-  or escalate to the user. When using a diff-only workflow verifier and
-  verification fails specifically because unchanged repository context is
-  omitted from the PR diff, do not retry diff-only `verify` on the same head
-  SHA — send one `blocker` with exact `file:line` citations and evidence, and
-  send a brief `update` once unblocked before reporting `idle`.
+  or escalate to the user. On T3 workflow-coordinator hosts
+  (`~/.t3/workflows/mop/ROUTE.md`), request verification with
+  `python3 -I ~/.t3/workflows/mop/coord.py send "PR ready for verification" --pr-url "<https-url>" [--pr-head <sha>] [--pr-base <base>] [--pr-project <path>] [--pr-req "<requirements>"]`.
+  The coordinator runs the configured full-access verifier subagent (`verify_pr`)
+  and returns its verdict and findings directly to your thread.
 - **Deliver the PR once its applicable gates pass.** When using coordinator verification, on
   `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`,
   mark the PR Ready. Handle hosted review findings, CI and merge conflicts.
@@ -262,7 +262,14 @@ Preserve required checks, branch protections and git hooks.
 
 ## 4. Report
 
-Send reports through your coordinator route. Check who originated the turn:
+Send reports through your coordinator route. On T3 workflow-coordinator hosts
+(`~/.t3/workflows/mop/ROUTE.md`), send plain messages with
+`python3 -I ~/.t3/workflows/mop/coord.py send "<message>"` — blockers and
+decision requests escalate to Master (`escalate_master`), PR verification uses
+`--pr-url` (`verify_pr`), deploy requests and post-deploy watches trigger
+`deployment_watch` (Master release decision + active watcher scout), new
+WS/Goal/Scout requests trigger `launch_thread`, and routine FYI updates are
+`noop` (never waking Governance). Check who originated the turn:
 a host can deliver a coordinator request in a message labeled “user.”
 
 - Send `UPDATE — <name> — <phase> — <newest fact>` when the work changes

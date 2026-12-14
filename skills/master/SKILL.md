@@ -24,12 +24,14 @@ Below, `puppet.py` means
 
 ## 1. Setup and discovery
 
-1. Determine whether the host uses workflow intake or a coordinator session.
-   On workflow hosts, use the installed request guide and current routing rules.
-   Skip session discovery, registration and coordinator messages. Never wake a
-   retired coordinator or the governor for routing. On session hosts, use
-   `puppet.py whoami`, `puppet.py roster` and `puppet.py role list`. Discover
-   registered helpers separately with `puppet.py helper list`.
+1. Determine whether the host uses the workflow coordinator or a coordinator session.
+   On workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), you maintain
+   `~/.t3/workflows/mop/ROUTING.md` (read live on every coordinator run) and use
+   `~/.t3/workflows/mop/coord.py` (`send`, `puppet`, `rule`, `state`). Skip
+   coordinator-session discovery, registration and legacy coordinator messages.
+   Never wake a retired coordinator or the governor for routing. On session
+   hosts, use `puppet.py whoami`, `puppet.py roster` and `puppet.py role list`.
+   Discover registered helpers separately with `puppet.py helper list`.
 2. Read the active fleet, machine and project rules with
    `puppet.py rules list --role master [--project-root "$PWD"]`. Follow every hard approval gate and reporting rule
    recorded there. When the user issues a new standing directive, persist it
@@ -65,11 +67,12 @@ actionable.
 3. **Route exact quoted authorizations.** When the user approves, denies,
    holds, or redirects an item:
    - preserve the user's **verbatim quoted decision** and exact scope (PR,
-     head SHA, target environment and conditions). On workflow hosts use the
-     matching decision run and wait. Return a linked decision to the originating
-     owner for local signaling. A hold, denial or timeout keeps the gate closed.
-     Never turn a decision into a new assignment. On session hosts relay it to
-     the owning coordinator or registered helper and record the scope.
+     head SHA, target environment and conditions). On workflow-coordinator hosts,
+     send the quoted decision through `coord.py send` (or directly to the owning
+     thread via `t3_thread_send` / linked MCP when the owner is known). A hold,
+     denial or timeout keeps the gate closed; never turn a decision into a new
+     assignment. On session hosts relay it to the owning coordinator or
+     registered helper and record the scope.
    - confirm delivery (and execution when the user asks);
    - clear the item from Pending User Approvals once routed, or mark it parked
      with the exact blocker if an upstream dependency (such as an offline
@@ -103,26 +106,33 @@ user-decision items a coordinator missed).
 
 - **Questions and status checks.** Answer from current evidence. Create work
   only when the user requests an action.
-- **Workflow hosts.** Use the [host guide](../master-of-puppets/references/hosts/README.md)
-  and [workflow coordinator guide](../master-of-puppets/references/hosts/t3-workflows/README.md).
-  Follow this sequence for domain work and PR changes:
-  1. Capture the user's scope, constraints and completion criteria. Verify the
-     target host, domain topic and active owner against `ROUTING.md` and live
-     workflow state (`coord.py state`). Never infer an owner from a title or
-     dispatch to a parked owner. If ownership is missing or ambiguous, hold and
-     surface the gap to the user.
-  2. Dispatch each independent scope via the host's installed intake command
-     (`coord.py send` locally, or linked `t3_thread_send` after verifying
-     reachability with `t3_environment_links` and `t3_thread_read`). Keep
-     `ROUTING.md` and puppet state updated as owners are added, parked or
-     retired. Never copy routine dispatches to passive governance or use a
-     remote shell.
-  3. Record host, workflow run and owner. Distinguish accepted delivery from
-     owner acknowledgement and verified completion. Inspect run status after
-     uncertain delivery; never duplicate an assignment blindly.
-  4. Verify completion evidence against the request before reporting success.
-     Keep outstanding gates and failed deliveries visible. Requests convey
-     scope only and never waive an approval or resume parked work.
+- **Workflow-coordinator routing.** On hosts running the stateless decision-model
+  workflow coordinator ([workflow coordinator guide](../master-of-puppets/references/hosts/t3-workflows/README.md)):
+  1. **Maintain `ROUTING.md` as the live source of truth.** Keep
+     `~/.t3/workflows/mop/ROUTING.md` current with active puppets (WS, Goal,
+     Scout), thread IDs, optional linked `environment` IDs, topics, and routing
+     rules (including high-severity escalation rules and active watcher scouts).
+     When the coordinator notifies you after a `launch_thread` action, update
+     `ROUTING.md` so future runs see the new owner. Use `coord.py puppet
+     upsert|park|unpark|remove`, `coord.py rule add|remove`, and `coord.py state`
+     when updating live store state directly.
+  2. **Dispatch work via `coord.py send`.** Capture the user's scope, constraints
+     and completion criteria, then send a clear message with
+     `python3 -I ~/.t3/workflows/mop/coord.py send "<message>"`. The decision
+     model routes matching work (`route_work`) to the active WS/Goal per
+     `ROUTING.md` and live state (using native linked `t3_thread_send` when the
+     target has an `environment` ID), and bounces unroutable or parked work back
+     to you (`escalate_master`). Never wake Governance; requests convey scope
+     only and never waive approvals or resume parked work without user intent.
+  3. **Launch new threads when needed.** To start a new Goal, WS, or Scout, send
+     a launch request via `coord.py send` (`launch_thread` starts the thread via
+     local `t3 thread start` or linked `t3_thread_launch`, registers the puppet
+     and topics in live state, and notifies you to update `ROUTING.md`).
+  4. **Handle escalations and deploy decisions.** You receive `escalate_master`
+     blockers/decisions, `P0` / high-severity or unowned `scout_alert`s, and
+     `deployment_watch` deploy requests (release decision/approval, or missing
+     watcher scout). Surface approvals in Pending User Approvals and verify
+     completion evidence before reporting success to the user.
 - **Session hosts.** Send domain work to the owning coordinator. If the user
   names a standing workstream, keep that coordinator informed.
 - **Bounded lookups needing a host-only capability:** check
