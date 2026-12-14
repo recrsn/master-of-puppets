@@ -646,4 +646,37 @@ test("decisionModel defaults bound concurrency and timeout; coordinator.ts pools
   assert.match(src, /cfg\.master\.environment \?\? item\.environment/);
   assert.match(src, /const isMaster = isMasterDestination\(cfg, msg\) \|\| isMasterDestination\(currentCfg, msg\);/);
   assert.match(src, /const targetThread = isMaster \? currentCfg\.master\.thread : msg\.thread;/);
+  assert.match(src, /agent\("verify",\s*\{\s*project:\s*cfg\.verifier\.project,/);
+});
+
+test("verify_pr always uses registered cfg.verifier.project even when decision or puppet supplies a worktree path", () => {
+  const { config, state } = fixture();
+  const withWorktreePuppet = mutateState(config, state, {
+    kind: "upsert_puppet",
+    name: "wt-worker",
+    thread: "thread-wt",
+    role: "ws",
+    project: "/example/.t3/worktrees/repo/feat-branch",
+  }).state;
+  const plan = planExecution(
+    config,
+    withWorktreePuppet,
+    {
+      from: "wt-worker",
+      message: "Verify PR",
+      pr: {
+        url: "https://github.com/owner/repo/pull/202",
+        project: "/example/.t3/worktrees/repo/feat-branch",
+      },
+    },
+    {
+      action: "verify_pr",
+      prUrl: "https://github.com/owner/repo/pull/202",
+      project: "/example/.t3/worktrees/repo/feat-branch",
+      summary: "Verify PR",
+    },
+  );
+  assert.equal(plan.kind, "verify_pr");
+  assert.equal(plan.verify.project, "/example/repo");
+  assert.equal(plan.verify.worktree, "/example/.t3/worktrees/repo/feat-branch");
 });

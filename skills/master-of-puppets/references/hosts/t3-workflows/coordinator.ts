@@ -495,7 +495,7 @@ workflow(
         name + "-verifiers",
         { limit: cfg.verifier.limit },
         agent("verify", {
-          project: plan.verify.project,
+          project: cfg.verifier.project,
           ...modelSpec(cfg.verifier),
           runtimeMode: cfg.verifier.runtimeMode,
           timeout: cfg.verifier.timeout,

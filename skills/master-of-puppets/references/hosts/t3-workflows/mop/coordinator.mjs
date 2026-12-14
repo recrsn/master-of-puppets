@@ -492,13 +492,15 @@ function resolveTarget(cfg, st, decision) {
       thread: requesterThread,
       ...(requesterEnvironment ? { environment: requesterEnvironment } : {}),
     });
+    const hintedPath = decision.project || incoming.pr?.project || undefined;
     return {
       kind: "verify_pr",
       verify: {
         prUrl,
         head: decision.head || incoming.pr?.head || undefined,
         base: decision.base || incoming.pr?.base || undefined,
-        project: decision.project || incoming.pr?.project || requesterPuppet?.project || cfg.verifier.project,
+        project: cfg.verifier.project,
+        ...(hintedPath && hintedPath !== cfg.verifier.project ? { worktree: hintedPath } : {}),
         requirements: decision.requirements || incoming.pr?.requirements || decision.summary || "",
         summary: decision.summary || incoming.message,
       },
