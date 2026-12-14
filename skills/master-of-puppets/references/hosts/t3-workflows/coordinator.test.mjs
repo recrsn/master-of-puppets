@@ -628,7 +628,7 @@ test("decisionModel defaults bound concurrency and timeout; coordinator.ts pools
     project: "/example/repo",
     master: "master-thread",
   });
-  assert.equal(defaultCfg.decisionModel.limit, 2);
+  assert.equal(defaultCfg.decisionModel.limit, 4);
   assert.equal(defaultCfg.decisionModel.timeout, "5 minutes");
 
   const customCfg = validateConfig({

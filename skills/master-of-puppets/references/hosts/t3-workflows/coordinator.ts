@@ -416,7 +416,7 @@ workflow(
     const decideLimit =
       Number.isInteger(cfg.decisionModel?.limit) && cfg.decisionModel.limit > 0
         ? cfg.decisionModel.limit
-        : 2;
+        : 4;
     const decideTimeout =
       cfg.decisionModel?.timeout && cfg.decisionModel.timeout !== "2 minutes"
         ? cfg.decisionModel.timeout

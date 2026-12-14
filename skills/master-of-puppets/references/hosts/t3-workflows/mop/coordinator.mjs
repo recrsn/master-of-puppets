@@ -83,7 +83,7 @@ export function validateConfig(config) {
       limit:
         Number.isInteger(config.decisionModel?.limit) && config.decisionModel.limit > 0
           ? config.decisionModel.limit
-          : 2,
+          : 4,
     },
     verifier: {
       project: config.verifier?.project ?? config.project,
