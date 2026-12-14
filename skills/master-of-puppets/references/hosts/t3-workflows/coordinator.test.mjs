@@ -295,6 +295,7 @@ test("case 5: verify_pr validates https PR URL and resolves requester thread", (
   const verifierPrompt = buildVerifierPrompt(validateConfig(config), plan.verify);
   assert.match(verifierPrompt, /Check tests and edge cases/);
   assert.match(verifierPrompt, /owner\/repo\/pull\/99/);
+  assert.match(verifierPrompt, /approval-gated external MCP connectors/);
 
   assert.throws(
     () =>

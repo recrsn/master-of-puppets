@@ -584,6 +584,7 @@ export function buildVerifierPrompt(cfg, verify) {
     "Verify the pull request thoroughly against its requirements and the repository codebase.",
     "Inspect the PR diff, metadata, checks, and any relevant surrounding files in the repository.",
     "Do not modify files, push, merge, approve, or post PR comments.",
+    "Do not invoke interactive or approval-gated external MCP connectors — rely on read-only repository, git, and non-interactive CLI checks.",
     "Return structured JSON via t3_submit_output with pass (boolean), summary (concise verdict), and findings (list of concrete issues or confirmations with file:line references).",
     ...(cfg.verifier.instructions ? ["", cfg.verifier.instructions] : []),
     "",
