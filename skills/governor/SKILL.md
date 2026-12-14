@@ -89,7 +89,10 @@ Run each pass quietly and systematically:
      deliveries, drift between `coord.py state` puppets/rules and
      `~/.t3/workflows/mop/ROUTING.md`, or parked/unowned active streams) and
      check/flush pending Master outbox items (`coord.py outbox list` / `flush`)
-     when the Master host is reachable. Inspect the routing log
+     when the Master host is reachable; if the flush workflow pauses or stalls
+     on a model provider outage while Master is reachable, deliver the pending
+     items directly via `t3_thread_send` (`mode: "auto"`, preserving each
+     item's `clientRequestId`) and acknowledge them with `coord.py outbox ack`. Inspect the routing log
      (`coord.py log` / `mop/<space>/delivery/`) on every pass for
      **mis-routing** (wrong domain owner, production incidents/alerts sent to
      active `goal` threads outside post-deploy monitoring, self-loops back to

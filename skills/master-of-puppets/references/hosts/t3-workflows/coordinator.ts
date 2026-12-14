@@ -741,79 +741,104 @@ workflow(
     resumeAfter: [],
   },
   Effect.fn(function* (input) {
-    const cfg = yield* step("load-cfg", json, Effect.try(liveConfig));
-    let flushed = 0;
-    let failed = 0;
-    for (const [i, id] of input.ids.entries()) {
-      const item = yield* step(
-        "read-" + i,
-        json,
-        Effect.gen(function* () {
+    const loaded = yield* step(
+      "load-batch",
+      json,
+      Effect.gen(function* () {
+        const cfg = yield* Effect.try(liveConfig);
+        const pending = [];
+        for (const id of input.ids) {
           const key = yield* Effect.try(() => outboxKey(id));
-          return Option.getOrNull(yield* entry(key).get);
-        }),
-      );
-      if (!item || item.status !== "pending") continue;
-      const targetThread = cfg.master.thread || item.thread;
-      const targetEnv = normalizeEnvironment(
-        cfg.master.environment ?? item.environment,
-        cfg.environment,
-      );
-      if (targetEnv) {
-        const sent = yield* agent("flush-" + i, {
-          project: cfg.project,
-          ...modelSpec(cfg.decisionModel),
-          runtimeMode: "full-access",
-          timeout: "5 minutes",
-          brief:
-            "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result. Do nothing else.\n" +
-            JSON.stringify({
-              environmentId: targetEnv,
-              threadId: targetThread,
-              mode: "auto",
-              clientRequestId: item.clientRequestId,
-              message: item.text,
-            }),
-          returns: Schema.Struct({
+          const item = Option.getOrNull(yield* entry(key).get);
+          if (!item || item.status !== "pending") continue;
+          const targetThread = cfg.master.thread || item.thread;
+          const targetEnv = normalizeEnvironment(
+            cfg.master.environment ?? item.environment,
+            cfg.environment,
+          );
+          if (!targetEnv) continue;
+          pending.push({
+            id,
+            item,
+            environmentId: targetEnv,
+            threadId: targetThread,
+            clientRequestId: item.clientRequestId,
+            message: item.text,
+          });
+        }
+        return { cfg, pending };
+      }),
+    );
+
+    const { cfg, pending } = loaded;
+    if (!pending.length) {
+      return { status: "flushed", flushed: 0, failed: 0 };
+    }
+
+    const relaySpec = cfg.relayModel ?? cfg.decisionModel;
+    const batch = yield* agent("flush-batch", {
+      project: cfg.project,
+      ...modelSpec(relaySpec),
+      runtimeMode: "full-access",
+      timeout: relaySpec?.timeout ?? "5 minutes",
+      brief:
+        "For each item below, call t3_thread_send once with exact parameters { environmentId, threadId, mode: \"auto\", clientRequestId, message }. Then call t3_submit_output with results for every item id. Do nothing else.\n" +
+        JSON.stringify(
+          pending.map((p) => ({
+            id: p.id,
+            environmentId: p.environmentId,
+            threadId: p.threadId,
+            mode: "auto",
+            clientRequestId: p.clientRequestId,
+            message: p.message,
+          })),
+        ),
+      returns: Schema.Struct({
+        results: Schema.Array(
+          Schema.Struct({
+            id: Schema.String,
             delivered: Schema.Boolean,
             messageId: Schema.optionalKey(Schema.String),
             error: Schema.optionalKey(Schema.String),
           }),
-        });
-        if (sent.value.delivered) {
-          yield* step(
-            "ack-" + i,
-            json,
-            Effect.gen(function* () {
-              const updated = {
-                ...item,
-                status: "acked",
-                ackedAt: Date.now(),
-                messageId: sent.value.messageId ?? null,
-              };
-              yield* entry(outboxKey(id)).set(updated);
-              return updated;
-            }),
-          );
-          flushed += 1;
-        } else {
-          yield* step(
-            "fail-" + i,
-            json,
-            Effect.gen(function* () {
-              const updated = {
-                ...item,
-                lastError: String(sent.value.error || "Flush delivery failed").slice(0, 500),
-                lastAttemptAt: Date.now(),
-              };
-              yield* entry(outboxKey(id)).set(updated);
-              return updated;
-            }),
-          );
-          failed += 1;
+        ),
+      }),
+    });
+
+    const summary = yield* step(
+      "apply-results",
+      json,
+      Effect.gen(function* () {
+        const byId = new Map(batch.value.results.map((r) => [r.id, r]));
+        let flushed = 0;
+        let failed = 0;
+        for (const p of pending) {
+          const res = byId.get(p.id);
+          if (res?.delivered) {
+            yield* entry(outboxKey(p.id)).set({
+              ...p.item,
+              status: "acked",
+              ackedAt: Date.now(),
+              messageId: res.messageId ?? null,
+            });
+            flushed += 1;
+          } else {
+            yield* entry(outboxKey(p.id)).set({
+              ...p.item,
+              lastError: String(res?.error || "Flush delivery failed").slice(0, 500),
+              lastAttemptAt: Date.now(),
+            });
+            failed += 1;
+          }
         }
-      }
-    }
-    return { status: failed === 0 ? "flushed" : "partial", flushed, failed };
+        return { flushed, failed };
+      }),
+    );
+
+    return {
+      status: summary.failed === 0 ? "flushed" : "partial",
+      flushed: summary.flushed,
+      failed: summary.failed,
+    };
   }),
 );

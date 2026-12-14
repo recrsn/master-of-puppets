@@ -85,6 +85,16 @@ export function validateConfig(config) {
           ? config.decisionModel.limit
           : 4,
     },
+    ...(config.relayModel
+      ? {
+          relayModel: {
+            instanceId: config.relayModel.instanceId,
+            model: config.relayModel.model,
+            options: config.relayModel.options,
+            timeout: config.relayModel.timeout ?? "5 minutes",
+          },
+        }
+      : {}),
     verifier: {
       project: config.verifier?.project ?? config.project,
       instanceId: config.verifier?.instanceId,

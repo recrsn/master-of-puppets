@@ -818,7 +818,19 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   assert.match(src, /agent\("decide",[\s\S]*?runtimeMode: "full-access"/);
   assert.match(src, /"record-direct-deliveries"/);
   assert.match(src, /agent\("send-" \+ label \+ "-" \+ i/);
+  assert.match(src, /agent\("flush-batch"/);
+  assert.match(src, /cfg\.relayModel \?\? cfg\.decisionModel/);
   assert.match(src, /mode: "auto"/);
+
+  // Optional relayModel is preserved by validateConfig
+  const relayCfg = validateConfig({
+    space: "demo",
+    project: "/example/repo",
+    master: "master-thread",
+    relayModel: { instanceId: "codex", model: "gpt-6.2-sol" },
+  });
+  assert.equal(relayCfg.relayModel.instanceId, "codex");
+  assert.equal(relayCfg.relayModel.model, "gpt-6.2-sol");
 
   // Decision prompt includes direct-send instructions, Master route, forbidden governor, and runId
   const directPrompt = buildDecisionPrompt(
