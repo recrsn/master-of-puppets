@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import {
   buildDecisionPrompt,
   buildVerifierPrompt,
@@ -808,6 +809,10 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   const prompt = buildDecisionPrompt(config, state, { from: "watch", message: "Record only, FYI." });
   assert.match(prompt, /Never route a message back to the sender's own thread/);
   assert.match(prompt, /record-only notice.*never escalate_master/i);
+  // Source guards coordinator.ts against pre-upgrade load snapshots lacking rules
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /typeof rules\?\.text === "string" \? rules\.text : readRulesMarkdown\(cfg\)\.text/);
+  assert.match(src, /routing\?\.text \?\? ""/);
 });
 
 test("coord.py log summarizes routing runs, target load, queued waits, and paused runs", () => {

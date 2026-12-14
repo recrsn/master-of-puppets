@@ -410,6 +410,9 @@ workflow(
     );
 
     const { cfg, state, routing, rules } = loaded;
+    const routingText = routing?.text ?? "";
+    const routingPath = routing?.path ?? "";
+    const rulesText = typeof rules?.text === "string" ? rules.text : readRulesMarkdown(cfg).text;
     const decideLimit =
       Number.isInteger(cfg.decisionModel?.limit) && cfg.decisionModel.limit > 0
         ? cfg.decisionModel.limit
@@ -426,7 +429,7 @@ workflow(
         ...modelSpec(cfg.decisionModel),
         runtimeMode: "approval-required",
         timeout: decideTimeout,
-        brief: buildDecisionPrompt(cfg, state, incoming, routing.text, routing.path, rules.text),
+        brief: buildDecisionPrompt(cfg, state, incoming, routingText, routingPath, rulesText),
         returns: decisionSchema,
       }),
     );
