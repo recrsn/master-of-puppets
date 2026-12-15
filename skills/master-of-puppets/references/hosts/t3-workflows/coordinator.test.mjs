@@ -891,6 +891,20 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   );
   assert.equal(localAdHocVerify.requester.thread, "thread-adhoc");
   assert.equal(localAdHocVerify.requester.environment, undefined);
+
+  // update_puppet accepts targetPuppet / targetThread / targetEnvironment aliases
+  const removeByTarget = planExecution(
+    config,
+    state,
+    { from: "master", message: "Retire ui" },
+    { action: "update_puppet", op: "remove", targetPuppet: "ui", notes: "retired" },
+  );
+  assert.equal(removeByTarget.kind, "update_puppet");
+  assert.equal(removeByTarget.mutation.kind, "remove_puppet");
+  assert.equal(removeByTarget.mutation.name, "ui");
+  const mutated = mutateState(config, state, removeByTarget.mutation);
+  assert.equal(mutated.changed, true);
+  assert.equal("ui" in mutated.state.puppets, false);
 });
 
 test("coord.py log summarizes routing runs, target load, queued waits, and paused runs", () => {

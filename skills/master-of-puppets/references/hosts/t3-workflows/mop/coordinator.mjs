@@ -725,16 +725,20 @@ function resolveTarget(cfg, st, decision) {
     };
     const kind = opMap[decision.op];
     requireThat(Boolean(kind), "Invalid update_puppet op");
+    const name = decision.puppetName || decision.targetPuppet;
+    requireThat(validName(name), "Invalid puppet name for update_puppet");
+    const rawEnv =
+      decision.environment !== undefined ? decision.environment : decision.targetEnvironment;
     return {
       kind: "update_puppet",
       mutation: {
         kind,
-        name: decision.puppetName,
-        thread: decision.thread,
+        name,
+        thread: decision.thread || decision.targetThread,
         environment:
-          decision.environment === undefined
+          rawEnv === undefined
             ? undefined
-            : (normalizeEnvironment(decision.environment, cfg.environment) ?? null),
+            : (normalizeEnvironment(rawEnv, cfg.environment) ?? null),
         role: decision.role,
         topics: decision.topics,
         project: decision.project,
