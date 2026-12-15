@@ -51,6 +51,12 @@ Every long-running role rotates to a fresh successor session every 7 days:
    - **Master, governor, helpers, and thread coordinators:** update
      `local.json`, `governance.json`, `ROUTE.md`, and `coordinator.py role set`
      / `helper set`, and notify peers of the new thread ID.
+   - **Agent-launched kickoff refusal:** some models refuse to self-enroll or
+     arm a persistent recurring schedule from an agent-originated launch
+     prompt. Keep the predecessor and its schedule active until the successor
+     confirms takeover — either escalate to Master / the user for one direct
+     confirmation turn in the successor thread, or launch the successor on a
+     model that accepts authorized coordinator/governor kickoffs.
 4. **Retire the predecessor:** once the successor confirms takeover, settle or
    archive the old thread so no duplicate ticks, double-deliveries, or split
    ownership remain.
