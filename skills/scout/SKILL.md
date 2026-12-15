@@ -35,9 +35,11 @@ your coordinator. Never use `coordinator.py send`.
 
 **Workflow-coordinator hosts:** if `~/.t3/workflows/mop/ROUTE.md` exists, read
 it first — it supersedes legacy `roster.json` heartbeats. Do not stall on a
-parked/stale coordinator in `puppet.py roster` or wait for `SCOUT JOIN` /
-`WELCOME`; send alerts via `python3 -I ~/.t3/workflows/mop/coord.py send` and
-keep using `puppet.py scout tick` with your canonical scout `--name`.
+parked/stale coordinator in `puppet.py roster`, wait for `SCOUT JOIN` /
+`WELCOME`, or pause asking the user to confirm starting; arm your recurring
+tick, run your first sweep immediately, send alerts via
+`python3 -I ~/.t3/workflows/mop/coord.py send`, and keep using
+`puppet.py scout tick` with your canonical scout `--name`.
 
 Your prompt starts with
 `MASTER-OF-PUPPETS SCOUT ENROLLED — <coord> has enrolled you as scout <name> ...`:
@@ -97,7 +99,9 @@ to the matching domain WS/Goal per `ROUTING.md` and live state, and also
 notifies Master for `P0` / high severity or unowned alerts). Stay quiet on
 routine all-clear ticks — never send informational green ticks or wake
 Governance. Watcher scouts may also receive `deployment_watch` briefs from the
-coordinator when a deploy or release needs observation.
+coordinator when a deploy or release needs observation — record them with
+`puppet.py scout note` (not `scout tick`) so they do not stamp `lastTick` and
+trigger `ACT: EARLY` on the next scheduled tick.
 Answer direct human questions and escalate an unacknowledged P0 as in section 3.
 
 Use the helper commands below. Consult local `--help` for the installed version.
