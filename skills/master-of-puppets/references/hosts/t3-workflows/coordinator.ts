@@ -359,7 +359,7 @@ const incomingSchema = Schema.Struct({
 
 const directDeliverySchema = Schema.Struct({
   thread: Schema.String,
-  environment: optStr,
+  environment: optNullableStr,
   label: optStr,
   text: optStr,
   status: Schema.Literals(["accepted", "failed"]),
@@ -555,7 +555,12 @@ workflow(
       let delivered = recorded.delivered;
       let outboxed = recorded.outboxed;
       if (recorded.retryMessages.length > 0) {
-        const retried = yield* deliver(cfg, decision.value.action, recorded.retryMessages, run.id);
+        const retried = yield* deliver(
+          cfg,
+          decision.value.action + "-retry",
+          recorded.retryMessages,
+          run.id,
+        );
         delivered += retried.delivered;
         outboxed += retried.outboxed;
       }

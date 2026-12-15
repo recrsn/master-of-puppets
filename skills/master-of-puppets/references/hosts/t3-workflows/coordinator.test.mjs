@@ -822,6 +822,9 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   assert.match(src, /cfg\.relayModel \?\? cfg\.decisionModel/);
   assert.match(src, /mode: "auto"/);
   assert.doesNotMatch(src, /makeOutboxItem\(\s*\{/);
+  // Direct-delivery retries use a distinct "-retry" label so index 0 never collides with delivery/.../0
+  assert.match(src, /decision\.value\.action \+ "-retry"/);
+  assert.match(src, /directDeliverySchema = Schema\.Struct\(\{[\s\S]*?environment: optNullableStr/);
 
   // Optional relayModel and fallbackDecisionModel are preserved by validateConfig
   const relayCfg = validateConfig({
