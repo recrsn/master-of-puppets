@@ -33,11 +33,18 @@ your coordinator. Never use `coordinator.py send`.
 
 ## 1. Join
 
+**Workflow-coordinator hosts:** if `~/.t3/workflows/mop/ROUTE.md` exists, read
+it first — it supersedes legacy `roster.json` heartbeats. Do not stall on a
+parked/stale coordinator in `puppet.py roster` or wait for `SCOUT JOIN` /
+`WELCOME`; send alerts via `python3 -I ~/.t3/workflows/mop/coord.py send` and
+keep using `puppet.py scout tick` with your canonical scout `--name`.
+
 Your prompt starts with
 `MASTER-OF-PUPPETS SCOUT ENROLLED — <coord> has enrolled you as scout <name> ...`:
 join that coordinator under that name, before any other work, without asking.
-Without that line, run `puppet.py roster` and join the live coordinator (ask
-the user if none runs, or if several run and more than one fits).
+Without that line (on session-coordinator hosts without `ROUTE.md`), run
+`puppet.py roster` and join the live coordinator (ask the user if none runs, or
+if several run and more than one fits).
 
 Send one message:
 
@@ -151,7 +158,7 @@ Read the full output of `scout tick` for alerts and missed windows.
 6. End every tick with `puppet.py scout tick --coordinator <coord> --name <name>`. When you keep a checkpoint, build its replacement from the latest confirmed position and counters for each source. Use `--state` for a short cursor or `--file <path>` to pass a UTF-8 checkpoint without expanding its contents into a shell argument. Omitting both keeps the last checkpoint. Carry forward unresolved registrations, unread windows and any identifiers still needed to avoid duplicate reports. Drop completed receipts and superseded positions once they serve no further purpose, and keep the checkpoint compact (under 16 KiB) rather than appending a running log. Once a day add `--summary "<counts and the state of the open alerts>"`. Never put per-tick state in `--summary`. The coordinator and the dashboard see you only through this file.
    - When it prints `COMPACT`, your checkpoint exceeded 16 KiB: prune resolved history and superseded notes into a compact cursor on the next tick `--state`/`--file`.
    - When it prints `LATE <n>m`, you missed ticks: it names the window and the cursor you had then. Read that window again, record what it shows, then run `scout tick --reread`. When you cannot read it again (the data is gone, or access is blocked), send one GAP that names the window, then run `scout tick --reread`. Until you do, every tick prints `LATE` again. Say `LATE` in a message only when the window had an alert.
-   - When it prints `SESSION`, this session is not the one the roster names for you (a new thread, or a move to another provider): send SCOUT JOIN again before the next tick (when the tick prints a `SCOUT JOIN` line under it, send that line as it is). A report of the mismatch in an UPDATE is not enough. When it prints `TWIN`, another session also ticks as you: tell your coordinator at once; one of you must stop.
+   - When it prints `SESSION`, this session is not the one the roster names for you (a new thread, or a move to another provider): on session-coordinator hosts, send SCOUT JOIN again before the next tick (when the tick prints a `SCOUT JOIN` line under it, send that line as it is). A report of the mismatch in an UPDATE is not enough. When it prints `TWIN`, another session also ticks as you: tell your coordinator at once; one of you must stop. **Authorized successor rotation exception:** on workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`) after a weekly/planned successor rotation where the predecessor thread is already archived and its recurring schedule is disabled, a `SESSION` or `TWIN` tag referencing the retired predecessor is expected — verify the predecessor's schedule is disabled and continue ticking cleanly without stalling.
    - Read the whole tick output. The first line lists `ACT:` tags and the
      following lines identify affected alerts and windows. For an `OLD`
      alert (including an inherited one), use current evidence. If the read

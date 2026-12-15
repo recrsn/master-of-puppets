@@ -47,7 +47,11 @@ Every long-running role rotates to a fresh successor session every 7 days:
    predecessor:
    - **Puppets, goals, and scouts:** update `coord.py puppet upsert` and
      `ROUTING.md` (or `roster.json` on thread-coordinator hosts) and re-link
-     active PR watches on the successor.
+     active PR watches on the successor. For scouts, preserve the canonical
+     `--name` matching `scouts/<name>.json` (avoid renaming to `-v2`/`-v3`)
+     and confirm the predecessor's recurring schedule is disabled so
+     `SESSION`/`TWIN` tags referencing the retired predecessor do not stall
+     the successor.
    - **Master, governor, helpers, and thread coordinators:** update
      `local.json`, `governance.json`, `ROUTE.md`, and `coordinator.py role set`
      / `helper set`, and notify peers of the new thread ID.
