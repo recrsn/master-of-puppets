@@ -850,7 +850,7 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   );
   assert.match(directPrompt, /send any message deliveries directly via t3_thread_send/);
   assert.match(directPrompt, /clientRequestId: "coord-run-123-<index>"/);
-  assert.match(directPrompt, /always pass `message` \(never `text`\) to t3_thread_send/);
+  assert.match(directPrompt, /always pass `message` \(never `text`\) and `environmentId` \(never `environment`/);
   assert.match(directPrompt, /never call t3_submit_output in parallel with t3_thread_send/);
   assert.match(directPrompt, /## Master route/);
   assert.match(directPrompt, /## Forbidden governor thread \(NEVER message\)/);
@@ -862,6 +862,35 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   });
   assert.match(vPrompt, /Perform the verification directly yourself in this turn/);
   assert.match(vPrompt, /do not spawn an async delegate_task/);
+  // verify_pr ignores hallucinated remote requesterEnvironment for local registered puppets or local incoming threads
+  const localPuppetVerify = planExecution(
+    config,
+    state,
+    { from: "ui", fromThread: "thread-ui", message: "Verify PR #99" },
+    {
+      action: "verify_pr",
+      prUrl: "https://github.com/owner/repo/pull/99",
+      requesterThread: "thread-ui",
+      requesterEnvironment: "env-master",
+      summary: "Verify PR #99",
+    },
+  );
+  assert.equal(localPuppetVerify.requester.thread, "thread-ui");
+  assert.equal(localPuppetVerify.requester.environment, undefined);
+
+  const localAdHocVerify = planExecution(
+    config,
+    state,
+    { from: "adhoc", fromThread: "thread-adhoc", message: "Verify PR #100" },
+    {
+      action: "verify_pr",
+      prUrl: "https://github.com/owner/repo/pull/100",
+      requesterEnvironment: "env-master",
+      summary: "Verify PR #100",
+    },
+  );
+  assert.equal(localAdHocVerify.requester.thread, "thread-adhoc");
+  assert.equal(localAdHocVerify.requester.environment, undefined);
 });
 
 test("coord.py log summarizes routing runs, target load, queued waits, and paused runs", () => {

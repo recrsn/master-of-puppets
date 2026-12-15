@@ -326,7 +326,7 @@ export function buildDecisionPrompt(
     ...(routingPath ? ["Source of truth: " + routingPath] : []),
     "",
     "Direct delivery rules:",
-    "- For send actions (enforce_rule, escalate_master, route_work, scout_alert, deployment_watch), call t3_thread_send directly for each recipient using exact parameter names { threadId, environmentId? (omit for local threads), mode: \"auto\", clientRequestId: \"" + (runId ? "coord-" + runId + "-<index>" : "coord-<runId>-<index>") + "\" (index 0, 1, ...), message: \"[Coordinator ...] ...\" } — always pass `message` (never `text`) to t3_thread_send.",
+    "- For send actions (enforce_rule, escalate_master, route_work, scout_alert, deployment_watch), call t3_thread_send directly for each recipient using exact parameter names { threadId, environmentId? (omit for local threads), mode: \"auto\", clientRequestId: \"" + (runId ? "coord-" + runId + "-<index>" : "coord-<runId>-<index>") + "\" (index 0, 1, ...), message: \"[Coordinator ...] ...\" } — always pass `message` (never `text`) and `environmentId` (never `environment`, omit for local threads) to t3_thread_send.",
     "- Wait for every t3_thread_send call (including any retry) to complete and return BEFORE calling t3_submit_output — never call t3_submit_output in parallel with t3_thread_send.",
     "- Record every completed delivery attempt in the deliveries array of t3_submit_output: [{ thread, environment?, label, text, status: \"accepted\" | \"failed\", delivery?, messageId?, error? }].",
     "- If t3_thread_send to Master fails (e.g. offline linked host), record status: \"failed\" with error and still call t3_submit_output — the workflow automatically queues failed Master deliveries into the offline outbox.",
@@ -639,14 +639,21 @@ function resolveTarget(cfg, st, decision) {
       typeof prUrl === "string" && new URL(prUrl).protocol === "https:",
       "verify_pr requires an https PR URL",
     );
-    const requesterPuppet =
+    const requesterPuppetByName =
       incoming.from && Object.hasOwn(st.puppets, incoming.from) ? st.puppets[incoming.from] : null;
     const requesterThread =
-      decision.requesterThread || incoming.fromThread || requesterPuppet?.thread;
-    const requesterEnvironment = normalizeEnvironment(
-      decision.requesterEnvironment ?? incoming.fromEnvironment ?? requesterPuppet?.environment,
-      cfg.environment,
-    );
+      decision.requesterThread || incoming.fromThread || requesterPuppetByName?.thread;
+    const requesterPuppetByThread =
+      Object.values(st.puppets).find((p) => p?.thread === requesterThread) || null;
+    const matchedPuppet =
+      requesterPuppetByThread ||
+      (requesterPuppetByName?.thread === requesterThread ? requesterPuppetByName : null);
+    const rawRequesterEnv = matchedPuppet
+      ? matchedPuppet.environment
+      : requesterThread && requesterThread === incoming.fromThread
+        ? incoming.fromEnvironment
+        : (decision.requesterEnvironment ?? incoming.fromEnvironment);
+    const requesterEnvironment = normalizeEnvironment(rawRequesterEnv, cfg.environment);
     if (requesterEnvironment !== undefined)
       requireThat(validId(requesterEnvironment), "Invalid requesterEnvironment");
     const requester = guardDest(cfg, {

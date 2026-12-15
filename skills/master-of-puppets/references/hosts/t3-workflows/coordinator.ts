@@ -337,6 +337,7 @@ function launchThread(cfg, launch, runId) {
 }
 
 const optStr = Schema.optionalKey(Schema.String);
+const optNullableStr = Schema.optionalKey(Schema.Union([Schema.String, Schema.Null]));
 const optBool = Schema.optionalKey(Schema.Boolean);
 const optStrArr = Schema.optionalKey(Schema.Array(Schema.String));
 
@@ -396,12 +397,12 @@ const decisionSchema = Schema.Struct({
   notifyMaster: optBool,
   targetPuppet: optStr,
   targetThread: optStr,
-  targetEnvironment: optStr,
+  targetEnvironment: optNullableStr,
   puppetName: optStr,
   role: optStr,
   topics: optStrArr,
   project: optStr,
-  environment: optStr,
+  environment: optNullableStr,
   title: optStr,
   prompt: optStr,
   worktree: optStr,
@@ -412,7 +413,7 @@ const decisionSchema = Schema.Struct({
   base: optStr,
   requirements: optStr,
   requesterThread: optStr,
-  requesterEnvironment: optStr,
+  requesterEnvironment: optNullableStr,
   op: optStr,
   thread: optStr,
   deliveries: Schema.optionalKey(Schema.Array(directDeliverySchema)),
