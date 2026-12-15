@@ -650,6 +650,8 @@ test("decisionModel defaults bound concurrency and timeout; coordinator.ts pools
   assert.match(src, /const isMaster = isMasterDestination\(cfg, msg\) \|\| isMasterDestination\(currentCfg, msg\);/);
   assert.match(src, /const targetThread = isMaster \? currentCfg\.master\.thread : msg\.thread;/);
   assert.match(src, /agent\("verify",\s*\{\s*project:\s*cfg\.verifier\.project,/);
+  assert.match(src, /const clientRequestId = msg\.clientRequestId \|\| "coord-" \+ runId \+ "-" \+ label \+ "-" \+ i;/);
+  assert.match(src, /clientRequestId:\s*"coord-" \+ run\.id \+ "-" \+ i,/);
 });
 
 test("verify_pr always uses registered cfg.verifier.project even when decision or puppet supplies a worktree path", () => {

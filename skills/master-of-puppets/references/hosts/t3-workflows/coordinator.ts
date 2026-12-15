@@ -123,6 +123,7 @@ function deliver(cfg, label, messages, runId) {
         ...(targetEnv ? { environment: targetEnv } : {}),
       };
       const relaySpec = currentCfg.relayModel ?? currentCfg.decisionModel;
+      const clientRequestId = msg.clientRequestId || "coord-" + runId + "-" + label + "-" + i;
       if (targetEnv && isMaster) {
         const sent = yield* agent("relay-" + label + "-" + i, {
           project: currentCfg.project,
@@ -135,7 +136,7 @@ function deliver(cfg, label, messages, runId) {
               environmentId: targetEnv,
               threadId: targetThread,
               mode: "auto",
-              clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+              clientRequestId,
               message: msg.text,
             }),
           returns: Schema.Struct({
@@ -197,7 +198,7 @@ function deliver(cfg, label, messages, runId) {
                 environmentId: targetEnv,
                 threadId: msg.thread,
                 mode: "auto",
-                clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+                clientRequestId,
                 message: msg.text,
               }),
             returns: Schema.Struct({
@@ -238,7 +239,7 @@ function deliver(cfg, label, messages, runId) {
             JSON.stringify({
               threadId: targetThread,
               mode: "auto",
-              clientRequestId: "coord-" + runId + "-" + label + "-" + i,
+              clientRequestId,
               message: msg.text,
             }),
           returns: Schema.Struct({
@@ -546,6 +547,7 @@ workflow(
                 ...(targetEnv ? { environment: targetEnv } : {}),
                 label,
                 text,
+                clientRequestId: "coord-" + run.id + "-" + i,
               });
             }
           }
