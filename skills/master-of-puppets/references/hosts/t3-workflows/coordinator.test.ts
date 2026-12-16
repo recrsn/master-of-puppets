@@ -823,7 +823,7 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   // Decide runs full-access to send directly via t3_thread_send(mode: "auto") and records deliveries/outbox
   assert.match(src, /agent\("decide",[\s\S]*?runtimeMode: "full-access"/);
   assert.match(src, /"record-direct-deliveries"/);
-  assert.match(src, /agent\("send-" \+ label \+ "-" \+ i/);
+  assert.match(src, /agent(?:\.try)?\("send-" \+ label \+ "-" \+ i/);
   assert.match(src, /agent\("flush-batch"/);
   assert.match(src, /cfg\.relayModel \?\? cfg\.decisionModel/);
   assert.match(src, /mode: "auto"/);
@@ -1048,6 +1048,10 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.match(src, /signal\(\{\s*workflow:\s*name,\s*channel:\s*"vector:" \+ parsed\.itemId\s*\}/);
   assert.match(src, /op:\s*Schema\.optionalKey\(Schema\.Literals\(\["upsert",\s*"park",\s*"unpark",\s*"remove"\]\)\)/);
   assert.match(src, /vectorItemId\.startsWith\("dec_"\)/);
+  assert.match(src, /agent\.try\("send-" \+ label \+ "-" \+ i/);
+  assert.match(src, /"send-" \+ label \+ "-" \+ i \+ "-cli"/);
+  assert.match(src, /sigStatus === "buffered" &&[\s\S]*parsed\.requesterThread/);
+  assert.match(src, /async function fetchVectorItemHttp\(/);
 
   // Vector-enabled prompt does not contradict itself with direct Master send on escalate_master
   assert.doesNotMatch(promptWithVec, /2\. escalate_master[\s\S]*Send directly to Master via t3_thread_send/);

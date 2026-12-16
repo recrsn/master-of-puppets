@@ -79,6 +79,21 @@ async function waitForVectorDecisionHttp(vectorUrl, itemId, timeoutSeconds) {
   return await resp.json();
 }
 
+async function fetchVectorItemHttp(vectorUrl, itemId) {
+  try {
+    const url = vectorUrl.replace(/\/+$/, "") + "/api/items/" + encodeURIComponent(itemId);
+    const resp = await fetch(url, {
+      headers: { accept: "application/json" },
+      signal: AbortSignal.timeout(3000),
+    });
+    if (!resp.ok) return null;
+    const data = await resp.json();
+    return data?.item && typeof data.item === "object" ? data.item : data;
+  } catch {
+    return null;
+  }
+}
+
 function modelSpec(spec) {
   if (!spec?.model) return {};
   const opts = Array.isArray(spec.options)
@@ -247,7 +262,7 @@ function deliver(cfg, label, messages, runId) {
           return yield* Effect.fail(sent.value.error || "Linked delivery failed");
         }
       } else {
-        const sent = yield* agent("send-" + label + "-" + i, {
+        const sent = yield* agent.try("send-" + label + "-" + i, {
           project: currentCfg.project,
           ...modelSpec(relaySpec),
           runtimeMode: "full-access",
@@ -267,16 +282,39 @@ function deliver(cfg, label, messages, runId) {
             error: Schema.optionalKey(Schema.String),
           }),
         });
-        if (!sent.value.delivered) {
-          return yield* Effect.fail(sent.value.error || "Local auto-mode delivery failed");
+        if (sent.outcome === "done" && sent.value.delivered) {
+          receipt = {
+            ...targetMsg,
+            status: "accepted",
+            delivery: sent.value.delivery ?? "auto",
+            messageId: sent.value.messageId ?? null,
+          };
+          delivered += 1;
+        } else {
+          const cliSent = yield* step(
+            "send-" + label + "-" + i + "-cli",
+            json,
+            Effect.tryPromise(async () => {
+              const { stdout } = await runCli(
+                currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
+                ["thread", "send", "--json", targetThread, msg.text],
+                { timeout: 30000 },
+              );
+              try {
+                return JSON.parse(stdout);
+              } catch {
+                return { stdout: stdout.slice(0, 300) };
+              }
+            }),
+          );
+          receipt = {
+            ...targetMsg,
+            status: "accepted",
+            delivery: "cli-fallback",
+            messageId: cliSent?.messageId ?? null,
+          };
+          delivered += 1;
         }
-        receipt = {
-          ...targetMsg,
-          status: "accepted",
-          delivery: sent.value.delivery ?? "auto",
-          messageId: sent.value.messageId ?? null,
-        };
-        delivered += 1;
       }
 
       yield* step(
@@ -621,10 +659,16 @@ workflow(
           if (Option.isSome(waited)) {
             const parsed = waited.value || {};
             const resAction = String(parsed.action || "resolved");
+            const fallbackTitle = decision.value.title || decision.value.summary || vectorItemId;
+            const enrichedTitle =
+              parsed.title && parsed.title !== vectorItemId ? parsed.title : fallbackTitle;
             const text =
-              typeof parsed.text === "string" && parsed.text.trim()
+              typeof parsed.text === "string" &&
+              parsed.text.trim() &&
+              parsed.title &&
+              parsed.title !== vectorItemId
                 ? parsed.text.trim()
-                : formatVectorResolution({ id: vectorItemId, title: parsed.title }, parsed);
+                : formatVectorResolution({ id: vectorItemId, title: enrichedTitle }, parsed);
             if (requesterThread && requesterThread !== cfg.governor) {
               const routed = yield* deliver(
                 cfg,
@@ -1035,13 +1079,36 @@ workflow(
     triggers: [webhook("vector")],
     resumeAfter: ["30 seconds"],
   },
-  Effect.fn(function* (req) {
+  Effect.fn(function* (req, run) {
+    const cfg = yield* step("load-vector-webhook-cfg", json, Effect.try(liveConfig));
     const parsed = yield* step(
       "parse-vector-webhook",
       json,
-      Effect.try(() => {
+      Effect.tryPromise(async () => {
         const body = req?.body ? JSON.parse(req.body) : {};
-        return buildVectorWebhookDecisionMessage(body);
+        const initial = buildVectorWebhookDecisionMessage(body);
+        if (
+          initial.itemId &&
+          cfg.vector?.enabled &&
+          (!initial.requesterThread || !initial.title || initial.title === initial.itemId)
+        ) {
+          const item = await fetchVectorItemHttp(cfg.vector.url, initial.itemId);
+          if (item) {
+            return buildVectorWebhookDecisionMessage({
+              event: initial.event,
+              itemId: initial.itemId,
+              item,
+              resolution: {
+                action: initial.action,
+                optionId: initial.optionId,
+                ...(initial.answer ? { answer: initial.answer } : {}),
+                note: initial.note || item?.latestResolution?.note || "",
+                ...(item?.latestResolution || {}),
+              },
+            });
+          }
+        }
+        return initial;
       }),
     );
     if (!parsed.itemId || (parsed.event && parsed.event !== "decision.resolved")) {
@@ -1054,6 +1121,34 @@ workflow(
         id: "vector-res-" + parsed.itemId,
       }),
     );
+    if (
+      sigStatus === "buffered" &&
+      parsed.requesterThread &&
+      parsed.requesterThread !== cfg.governor
+    ) {
+      const targetEnv = normalizeEnvironment(parsed.requesterEnvironment, cfg.environment);
+      const counts = yield* deliver(
+        cfg,
+        "vector-webhook",
+        [
+          {
+            thread: parsed.requesterThread,
+            ...(targetEnv ? { environment: targetEnv } : {}),
+            label: "vector-webhook",
+            text: parsed.text,
+          },
+        ],
+        run.id,
+      );
+      return {
+        status: "delivered_direct",
+        delivery: sigStatus,
+        itemId: parsed.itemId,
+        action: parsed.action,
+        delivered: counts.delivered,
+        outboxed: counts.outboxed,
+      };
+    }
     return {
       status: "signaled",
       delivery: sigStatus,
