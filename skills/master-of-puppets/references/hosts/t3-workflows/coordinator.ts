@@ -1,5 +1,5 @@
 // Stateless decision-model coordinator workflow for T3 Code.
-// Install alongside the adjacent mop/ directory (coordinator.mjs, local.json, ROUTING.md).
+// Install alongside the adjacent mop/ directory (core.ts, local.json, ROUTING.md).
 import { execFile } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -21,7 +21,7 @@ import {
   outboxKey,
   planExecution,
   validateConfig,
-} from "./mop/coordinator.mjs";
+} from "./mop/core.ts";
 
 const configPath = new URL("./mop/local.json", import.meta.url);
 const defaultRoutingPath = fileURLToPath(new URL("./mop/ROUTING.md", import.meta.url));

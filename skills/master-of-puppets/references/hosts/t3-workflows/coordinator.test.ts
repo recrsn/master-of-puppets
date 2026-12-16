@@ -17,7 +17,7 @@ import {
   outboxKey,
   planExecution,
   validateConfig,
-} from "./mop/coordinator.mjs";
+} from "./mop/core.ts";
 
 function fixture(extra = {}) {
   const config = {

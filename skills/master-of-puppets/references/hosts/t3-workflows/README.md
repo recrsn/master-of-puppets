@@ -24,8 +24,8 @@ read [vector.md](../../vector.md).
 
 ## Install
 
-Enable Workflows in Labs and run `node --test coordinator.test.mjs` here first.
-Copy `mop/coordinator.mjs` and `mop/coord.py` into `~/.t3/workflows/mop/`.
+Enable Workflows in Labs and run `node --test coordinator.test.ts` here first.
+Copy `mop/core.ts` and `mop/coord.py` into `~/.t3/workflows/mop/`.
 Create `~/.t3/workflows/mop/local.json` with your machine's routes:
 
 ```json
