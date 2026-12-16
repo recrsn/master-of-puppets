@@ -1057,6 +1057,8 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   // Vector-enabled prompt does not contradict itself with direct Master send on escalate_master
   assert.doesNotMatch(promptWithVec, /2\. escalate_master[\s\S]*Send directly to Master via t3_thread_send/);
   assert.match(promptWithVec, /NEVER send messages to the Master thread from this workflow/);
+  assert.match(promptWithVec, /Clearing resolved Vector alerts \(CRITICAL — applies even when action is `noop`\)/);
+  assert.match(promptWithVec, /call vector `list_items` \(`type: "alert"`\) to check existing `firing`\/`acknowledged` alerts/);
   assert.match(src, /Coordinator workflow refuses Master delivery when Vector is enabled without fallbackToMaster/);
 
   // action: "answered" preserves answer field even when note is null
