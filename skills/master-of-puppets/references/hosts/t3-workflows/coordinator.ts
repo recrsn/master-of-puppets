@@ -8,9 +8,12 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   buildDecisionPrompt,
+  buildVectorWebhookDecisionMessage,
   buildVerifierPrompt,
   emptyState,
+  formatVectorResolution,
   isMasterDestination,
+  isVectorDecisionTerminal,
   makeOutboxItem,
   mutateState,
   normalizeEnvironment,
@@ -55,11 +58,26 @@ function readRulesMarkdown(cfg) {
 const prefix = "mop/" + bootConfig.space + "/";
 const name = "mop-" + bootConfig.space;
 
-const { workflow, step, store, within, agent } = T3;
+const { workflow, step, store, within, agent, wait, signal, skip, webhook, WebhookRequest } = T3;
 const json = { returns: Schema.Json };
 const entry = (key) => store.entry(prefix + key, Schema.Json);
 const stateEntry = entry("state");
 const runCli = promisify(execFile);
+
+async function waitForVectorDecisionHttp(vectorUrl, itemId, timeoutSeconds) {
+  const url =
+    vectorUrl.replace(/\/+$/, "") +
+    "/api/items/" +
+    encodeURIComponent(itemId) +
+    "/wait?timeout=" +
+    encodeURIComponent(String(timeoutSeconds));
+  const resp = await fetch(url, { headers: { accept: "application/json" } });
+  if (!resp.ok) {
+    const body = await resp.text().catch(() => "");
+    throw new Error("Vector wait failed (" + resp.status + "): " + body.slice(0, 300));
+  }
+  return await resp.json();
+}
 
 function modelSpec(spec) {
   if (!spec?.model) return {};
@@ -417,6 +435,8 @@ const decisionSchema = Schema.Struct({
   requesterEnvironment: optNullableStr,
   op: optStr,
   thread: optStr,
+  vectorItemId: optStr,
+  waitForDecision: optBool,
   deliveries: Schema.optionalKey(Schema.Array(directDeliverySchema)),
 });
 
@@ -484,88 +504,223 @@ workflow(
     const decision = yield* within(name + "-deciders", { limit: decideLimit }, decideEffect);
 
     const directDeliveries = decision.value.deliveries;
-    if (
+    const hasDirectDeliveries =
       DIRECT_SEND_ACTIONS.has(decision.value.action) &&
       Array.isArray(directDeliveries) &&
-      directDeliveries.length > 0
-    ) {
-      const recorded = yield* step(
-        "record-direct-deliveries",
-        json,
-        Effect.gen(function* () {
-          const currentCfg = yield* Effect.try(liveConfig);
-          let delivered = 0;
-          let outboxed = 0;
-          const retryMessages = [];
-          for (const [i, d] of directDeliveries.entries()) {
-            const key = "delivery/" + run.id + "/" + decision.value.action + "/" + i;
-            const env = normalizeEnvironment(d.environment, currentCfg.environment);
-            const isMaster =
-              isMasterDestination(cfg, d) || isMasterDestination(currentCfg, d);
-            const targetThread = isMaster ? currentCfg.master.thread : d.thread;
-            const targetEnv = normalizeEnvironment(
-              isMaster ? currentCfg.master.environment : env,
-              currentCfg.environment,
-            );
-            const text = d.text || decision.value.summary || incoming.message;
-            const label = d.label || decision.value.action;
-            if (d.status === "accepted") {
-              yield* entry(key).set({
-                thread: targetThread,
-                ...(targetEnv ? { environment: targetEnv } : {}),
-                label,
-                text,
-                status: "accepted",
-                delivery: d.delivery ?? "auto",
-                messageId: d.messageId ?? null,
-              });
-              delivered += 1;
-            } else if (isMaster && targetEnv) {
-              const outboxItem = makeOutboxItem(
-                run.id,
-                decision.value.action,
-                i,
-                { thread: targetThread, environment: targetEnv, text },
-                d.error || "Direct Master delivery failed",
-                Date.now(),
+      directDeliveries.length > 0;
+    const vectorItemId =
+      cfg.vector?.enabled &&
+      typeof decision.value.vectorItemId === "string" &&
+      decision.value.vectorItemId.trim()
+        ? decision.value.vectorItemId.trim()
+        : null;
+
+    if (hasDirectDeliveries || vectorItemId) {
+      let delivered = 0;
+      let outboxed = 0;
+      if (hasDirectDeliveries) {
+        const recorded = yield* step(
+          "record-direct-deliveries",
+          json,
+          Effect.gen(function* () {
+            const currentCfg = yield* Effect.try(liveConfig);
+            let recDelivered = 0;
+            let recOutboxed = 0;
+            const retryMessages = [];
+            for (const [i, d] of directDeliveries.entries()) {
+              const key = "delivery/" + run.id + "/" + decision.value.action + "/" + i;
+              const env = normalizeEnvironment(d.environment, currentCfg.environment);
+              const isMaster =
+                isMasterDestination(cfg, d) || isMasterDestination(currentCfg, d);
+              const targetThread = isMaster && currentCfg.master ? currentCfg.master.thread : d.thread;
+              const targetEnv = normalizeEnvironment(
+                isMaster && currentCfg.master ? currentCfg.master.environment : env,
+                currentCfg.environment,
               );
-              yield* entry(outboxKey(outboxItem.id)).set(outboxItem);
-              yield* entry(key).set({
-                thread: targetThread,
-                environment: targetEnv,
-                label,
-                text,
-                status: "queued_outbox",
-                delivery: "outbox",
-                outboxId: outboxItem.id,
-                lastError: outboxItem.lastError,
-              });
-              outboxed += 1;
-            } else {
-              retryMessages.push({
-                thread: targetThread,
-                ...(targetEnv ? { environment: targetEnv } : {}),
-                label,
-                text,
-                clientRequestId: "coord-" + run.id + "-" + i,
-              });
+              const text = d.text || decision.value.summary || incoming.message;
+              const label = d.label || decision.value.action;
+              if (d.status === "accepted") {
+                yield* entry(key).set({
+                  thread: targetThread,
+                  ...(targetEnv ? { environment: targetEnv } : {}),
+                  label,
+                  text,
+                  status: "accepted",
+                  delivery: d.delivery ?? "auto",
+                  messageId: d.messageId ?? null,
+                });
+                recDelivered += 1;
+              } else if (isMaster && targetEnv) {
+                const outboxItem = makeOutboxItem(
+                  run.id,
+                  decision.value.action,
+                  i,
+                  { thread: targetThread, environment: targetEnv, text },
+                  d.error || "Direct Master delivery failed",
+                  Date.now(),
+                );
+                yield* entry(outboxKey(outboxItem.id)).set(outboxItem);
+                yield* entry(key).set({
+                  thread: targetThread,
+                  environment: targetEnv,
+                  label,
+                  text,
+                  status: "queued_outbox",
+                  delivery: "outbox",
+                  outboxId: outboxItem.id,
+                  lastError: outboxItem.lastError,
+                });
+                recOutboxed += 1;
+              } else {
+                retryMessages.push({
+                  thread: targetThread,
+                  ...(targetEnv ? { environment: targetEnv } : {}),
+                  label,
+                  text,
+                  clientRequestId: "coord-" + run.id + "-" + i,
+                });
+              }
             }
-          }
-          return { delivered, outboxed, retryMessages };
-        }),
-      );
-      let delivered = recorded.delivered;
-      let outboxed = recorded.outboxed;
-      if (recorded.retryMessages.length > 0) {
-        const retried = yield* deliver(
-          cfg,
-          decision.value.action + "-retry",
-          recorded.retryMessages,
-          run.id,
+            return { delivered: recDelivered, outboxed: recOutboxed, retryMessages };
+          }),
         );
-        delivered += retried.delivered;
-        outboxed += retried.outboxed;
+        delivered += recorded.delivered;
+        outboxed += recorded.outboxed;
+        if (recorded.retryMessages.length > 0) {
+          const retried = yield* deliver(
+            cfg,
+            decision.value.action + "-retry",
+            recorded.retryMessages,
+            run.id,
+          );
+          delivered += retried.delivered;
+          outboxed += retried.outboxed;
+        }
       }
+
+      if (vectorItemId && decision.value.waitForDecision !== false) {
+        const senderPuppet = state.puppets?.[incoming.from];
+        const requesterThread =
+          decision.value.requesterThread || incoming.fromThread || senderPuppet?.thread || null;
+        const requesterEnv = normalizeEnvironment(
+          decision.value.requesterEnvironment ??
+            incoming.fromEnvironment ??
+            senderPuppet?.environment,
+          cfg.environment,
+        );
+        if (cfg.vector.waitMode !== "poll") {
+          const waited = yield* wait("vector-decision", {
+            returns: Schema.Json,
+            channel: "vector:" + vectorItemId,
+            timeout: cfg.vector.waitTimeout ?? "7 days",
+          });
+          if (Option.isSome(waited)) {
+            const parsed = waited.value || {};
+            const resAction = String(parsed.action || "resolved");
+            const text =
+              typeof parsed.text === "string" && parsed.text.trim()
+                ? parsed.text.trim()
+                : formatVectorResolution({ id: vectorItemId, title: parsed.title }, parsed);
+            if (requesterThread && requesterThread !== cfg.governor) {
+              const routed = yield* deliver(
+                cfg,
+                "vector-decision",
+                [
+                  {
+                    thread: requesterThread,
+                    ...(requesterEnv ? { environment: requesterEnv } : {}),
+                    label: "vector-decision",
+                    text,
+                  },
+                ],
+                run.id,
+              );
+              delivered += routed.delivered;
+              outboxed += routed.outboxed;
+            }
+            return {
+              status: "decision_resolved",
+              action: decision.value.action,
+              itemId: vectorItemId,
+              resolutionAction: resAction,
+              delivered,
+              outboxed,
+            };
+          }
+          return {
+            status: "decision_wait_timeout",
+            action: decision.value.action,
+            itemId: vectorItemId,
+            delivered,
+            outboxed,
+          };
+        }
+
+        const maxPolls = cfg.vector.maxWaitPolls ?? 360;
+        const timeoutSec = cfg.vector.waitTimeoutSeconds ?? 50;
+        let resolvedItem = null;
+        for (let poll = 0; poll < maxPolls; poll++) {
+          const res = yield* step(
+            "vector-wait-" + poll,
+            json,
+            Effect.tryPromise(() =>
+              waitForVectorDecisionHttp(cfg.vector.url, vectorItemId, timeoutSec),
+            ),
+          );
+          if (!res?.timedOut && isVectorDecisionTerminal(res?.item)) {
+            resolvedItem = res.item;
+            break;
+          }
+        }
+        if (resolvedItem) {
+          const resolution = resolvedItem.latestResolution ?? null;
+          const resAction = String(resolution?.action || resolvedItem.status || "resolved");
+          if (requesterThread && requesterThread !== cfg.governor) {
+            const text = formatVectorResolution(resolvedItem, resolution);
+            const routed = yield* deliver(
+              cfg,
+              "vector-decision",
+              [
+                {
+                  thread: requesterThread,
+                  ...(requesterEnv ? { environment: requesterEnv } : {}),
+                  label: "vector-decision",
+                  text,
+                },
+              ],
+              run.id,
+            );
+            delivered += routed.delivered;
+            outboxed += routed.outboxed;
+          }
+          return {
+            status: "decision_resolved",
+            action: decision.value.action,
+            itemId: vectorItemId,
+            resolutionAction: resAction,
+            delivered,
+            outboxed,
+          };
+        }
+        return {
+          status: "decision_wait_timeout",
+          action: decision.value.action,
+          itemId: vectorItemId,
+          delivered,
+          outboxed,
+        };
+      }
+
+      if (vectorItemId && !hasDirectDeliveries) {
+        return {
+          status: "recorded_vector",
+          action: decision.value.action,
+          itemId: vectorItemId,
+          delivered,
+          outboxed,
+        };
+      }
+
       return {
         status: outboxed > 0 && delivered === 0 ? "outboxed" : "delivered",
         action: decision.value.action,
@@ -864,6 +1019,42 @@ workflow(
       status: summary.failed === 0 ? "flushed" : "partial",
       flushed: summary.flushed,
       failed: summary.failed,
+    };
+  }),
+);
+
+workflow(
+  name + "-vector-webhook",
+  {
+    version: 1,
+    payload: WebhookRequest,
+    triggers: [webhook("vector")],
+    resumeAfter: ["30 seconds"],
+  },
+  Effect.fn(function* (req) {
+    const parsed = yield* step(
+      "parse-vector-webhook",
+      json,
+      Effect.try(() => {
+        const body = req?.body ? JSON.parse(req.body) : {};
+        return buildVectorWebhookDecisionMessage(body);
+      }),
+    );
+    if (!parsed.itemId || (parsed.event && parsed.event !== "decision.resolved")) {
+      return yield* skip("ignored non-decision webhook: " + String(parsed.event || "unknown"));
+    }
+    const sigStatus = yield* step(
+      "signal-vector-decision",
+      json,
+      signal({ workflow: name, channel: "vector:" + parsed.itemId }, parsed, {
+        id: "vector-res-" + parsed.itemId,
+      }),
+    );
+    return {
+      status: "signaled",
+      delivery: sigStatus,
+      itemId: parsed.itemId,
+      action: parsed.action,
     };
   }),
 );

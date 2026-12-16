@@ -18,6 +18,10 @@ choose one of the supported actions, and executes it deterministically.
 
 Governance stays a **passive auditor**: the coordinator refuses any delivery to `governor`.
 
+If your setup uses Vector MCP to power human decisions, alerts, and updates
+(including MCP Events, T3 workflow webhooks, and durable resolution waits),
+read [vector.md](../../vector.md).
+
 ## Install
 
 Enable Workflows in Labs and run `node --test coordinator.test.mjs` here first.

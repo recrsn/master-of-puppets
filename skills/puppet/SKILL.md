@@ -6,6 +6,7 @@ description: Join a master-of-puppets coordinator as a member ("puppet") and wor
 # Puppet
 
 If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md).
 
 You are a member of a coordinator session. The coordinator owns the stack,
 the roster, the streams and the ledger. You do the task: code, tests, commits,

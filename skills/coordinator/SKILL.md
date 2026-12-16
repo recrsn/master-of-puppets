@@ -6,6 +6,7 @@ description: Coordinate agent sessions on one machine, drive PR stacks to merge,
 # Coordinator
 
 If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md).
 When `~/.t3/workflows/mop/ROUTE.md` is present on a T3 Code host, the local stateless decision-model workflow coordinator (`mop/coord.py` + `mop/ROUTING.md` + live standing rulebooks, [t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)) owns routing and direct standing-rule enforcement (`enforce_rule`, `escalate_master`, `route_work`, `launch_thread`, `scout_alert`, `verify_pr`, `deployment_watch`, `update_puppet`, `noop`) — do not start a second coordinator session on that host.
 
 The coordinator drives the work of many sessions to completion. Its main job is

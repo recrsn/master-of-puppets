@@ -4,10 +4,13 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   buildDecisionPrompt,
+  buildVectorWebhookDecisionMessage,
   buildVerifierPrompt,
   compactRulesMarkdown,
   emptyState,
+  formatVectorResolution,
   isMasterDestination,
+  isVectorDecisionTerminal,
   makeOutboxItem,
   mutateState,
   normalizeEnvironment,
@@ -959,4 +962,88 @@ print("OK")
     { cwd: new URL(".", import.meta.url), encoding: "utf8" },
   );
   assert.equal(out.trim(), "OK");
+});
+
+test("optional vector config, prompt guidance, resolution formatting, and webhook routing", () => {
+  // Vector enabled allows omitting master thread
+  const vecOnly = validateConfig({
+    space: "demo",
+    project: "/example/repo",
+    vector: { enabled: true, url: "http://127.0.0.1:4310/", waitTimeoutSeconds: 45, maxWaitPolls: 20 },
+  });
+  assert.equal(vecOnly.master, null);
+  assert.equal(vecOnly.vector.enabled, true);
+  assert.equal(vecOnly.vector.url, "http://127.0.0.1:4310");
+  assert.equal(vecOnly.vector.waitTimeoutSeconds, 45);
+  assert.equal(vecOnly.vector.maxWaitPolls, 20);
+  assert.equal(isMasterDestination(vecOnly, { thread: "any" }), false);
+
+  // Invalid vector URL rejected
+  assert.throws(
+    () =>
+      validateConfig({
+        space: "demo",
+        project: "/example/repo",
+        vector: { enabled: true, url: "ftp://invalid" },
+      }),
+    /Invalid vector url/,
+  );
+
+  // Prompt includes Vector MCP rules only when enabled
+  const state = emptyState();
+  const promptWithVec = buildDecisionPrompt(vecOnly, state, { from: "ui", message: "Need deploy approval" });
+  assert.match(promptWithVec, /record_decision/);
+  assert.match(promptWithVec, /record_alert/);
+  assert.match(promptWithVec, /record_update/);
+  assert.match(promptWithVec, /vectorItemId/);
+
+  const { config: nonVec } = fixture();
+  const promptWithoutVec = buildDecisionPrompt(nonVec, state, { from: "ui", message: "Need deploy approval" });
+  assert.doesNotMatch(promptWithoutVec, /Vector MCP rules/);
+
+  // Terminal detection & resolution formatting
+  assert.equal(isVectorDecisionTerminal({ status: "pending" }), false);
+  assert.equal(isVectorDecisionTerminal({ status: "approved" }), true);
+  assert.equal(
+    isVectorDecisionTerminal({ status: "pending", latestResolution: { action: "denied" } }),
+    true,
+  );
+
+  const approvedText = formatVectorResolution(
+    { id: "dec_123", title: "Deploy v2" },
+    { action: "approved", note: "Ship US first." },
+  );
+  assert.match(approvedText, /\[Coordinator decision approved\] Deploy v2 \(dec_123\)/);
+  assert.match(approvedText, /User note \(follow verbatim\): Ship US first\./);
+
+  const heldText = formatVectorResolution({ id: "dec_456", title: "Pause job" }, { action: "held" });
+  assert.match(heldText, /\[Coordinator decision held\]/);
+  assert.match(heldText, /Decision deferred by user/);
+
+  // Webhook payload parsing
+  const parsed = buildVectorWebhookDecisionMessage({
+    itemId: "dec_789",
+    item: {
+      id: "dec_789",
+      title: "Migrate schema",
+      source: "db-worker",
+      metadata: { requesterThread: "thread-db", requesterEnvironment: "env-linux" },
+    },
+    resolution: { action: "custom", optionId: "canary", note: "Run 10% canary." },
+  });
+  assert.equal(parsed.itemId, "dec_789");
+  assert.equal(parsed.action, "custom");
+  assert.equal(parsed.optionId, "canary");
+  assert.equal(parsed.requesterThread, "thread-db");
+  assert.equal(parsed.requesterEnvironment, "env-linux");
+  assert.match(parsed.text, /\[Coordinator decision custom \[option: canary\]\] Migrate schema \(dec_789\)/);
+
+  // coordinator.ts source wires webhook trigger, durable wait/signal, and HTTP poll fallback
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /async function waitForVectorDecisionHttp\(/);
+  assert.match(src, /wait\("vector-decision",\s*\{/);
+  assert.match(src, /"vector-wait-" \+ poll/);
+  assert.match(src, /name \+ "-vector-webhook"/);
+  assert.match(src, /triggers:\s*\[webhook\("vector"\)\]/);
+  assert.match(src, /signal\(\{\s*workflow:\s*name,\s*channel:\s*"vector:" \+ parsed\.itemId\s*\}/);
 });

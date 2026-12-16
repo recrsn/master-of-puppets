@@ -50,15 +50,46 @@ export function validateConfig(config) {
   requireThat(config.project && typeof config.project === "string", "Missing default project");
   const localEnv = normalizeEnvironment(config.environment);
   requireThat(localEnv === undefined || validId(localEnv), "Invalid local environment");
+  const vectorEnabled = Boolean(config.vector?.enabled);
+  const vectorUrl =
+    typeof config.vector?.url === "string" && config.vector.url.trim()
+      ? config.vector.url.trim().replace(/\/+$/, "")
+      : "http://127.0.0.1:4310";
+  if (vectorEnabled) {
+    requireThat(/^https?:\/\/[^\s]+$/.test(vectorUrl), "Invalid vector url");
+  }
+  const waitMode =
+    config.vector?.waitMode === "poll" || config.vector?.waitMode === "webhook"
+      ? config.vector.waitMode
+      : "webhook";
+  const waitTimeout =
+    typeof config.vector?.waitTimeout === "string" && config.vector.waitTimeout.trim()
+      ? config.vector.waitTimeout.trim()
+      : "7 days";
+  const waitTimeoutSeconds =
+    Number.isInteger(config.vector?.waitTimeoutSeconds) &&
+    config.vector.waitTimeoutSeconds >= 1 &&
+    config.vector.waitTimeoutSeconds <= 55
+      ? config.vector.waitTimeoutSeconds
+      : 50;
+  const maxWaitPolls =
+    Number.isInteger(config.vector?.maxWaitPolls) &&
+    config.vector.maxWaitPolls >= 1 &&
+    config.vector.maxWaitPolls <= 2000
+      ? config.vector.maxWaitPolls
+      : 360;
   const masterThread = typeof config.master === "string" ? config.master : config.master?.thread;
   const masterEnv = normalizeEnvironment(
     typeof config.master === "string" ? undefined : config.master?.environment,
     localEnv,
   );
-  requireThat(validId(masterThread), "Invalid master thread");
+  if (!vectorEnabled || masterThread !== undefined) {
+    requireThat(validId(masterThread), "Invalid master thread");
+  }
   requireThat(masterEnv === undefined || validId(masterEnv), "Invalid master environment");
   requireThat(
-    config.governor === undefined || (validId(config.governor) && config.governor !== masterThread),
+    config.governor === undefined ||
+      (validId(config.governor) && (!masterThread || config.governor !== masterThread)),
     "Governor cannot be master",
   );
   const rulesFiles = Array.isArray(config.rulesFiles)
@@ -72,7 +103,22 @@ export function validateConfig(config) {
     routingFile: config.routingFile ?? config.rulesFile,
     ...(rulesFiles !== undefined ? { rulesFiles } : {}),
     governor: config.governor,
-    master: { thread: masterThread, ...(masterEnv ? { environment: masterEnv } : {}) },
+    master: masterThread
+      ? { thread: masterThread, ...(masterEnv ? { environment: masterEnv } : {}) }
+      : null,
+    ...(vectorEnabled
+      ? {
+          vector: {
+            enabled: true,
+            url: vectorUrl,
+            waitMode,
+            waitTimeout,
+            waitTimeoutSeconds,
+            maxWaitPolls,
+            fallbackToMaster: config.vector?.fallbackToMaster !== false,
+          },
+        }
+      : {}),
     decisionModel: {
       instanceId:
         config.decisionModel?.instanceId ?? (config.decisionModel ? undefined : "claudeAgent"),
@@ -332,6 +378,15 @@ export function buildDecisionPrompt(
     "- If t3_thread_send to Master fails (e.g. offline linked host), record status: \"failed\" with error and still call t3_submit_output — the workflow automatically queues failed Master deliveries into the offline outbox.",
     "- NEVER call t3_thread_send to the governor thread" + (cfg.governor ? " (" + cfg.governor + ")" : "") + " — Governance is audit-only.",
     "- For non-send actions (noop, update_puppet, launch_thread, verify_pr), do NOT call t3_thread_send — submit the structured JSON via t3_submit_output so the workflow executes it.",
+    ...(cfg.vector?.enabled
+      ? [
+          "",
+          "Vector MCP rules (Vector replaces the Master thread for human decisions, alerts, and updates):",
+          "- For human decisions/approvals (escalate_master, or release-decision deployment_watch): call vector `record_decision` with a concise `title`, 1-line `summary`, `category`, `severity`, `source`, stable `dedupeKey`, `links`, optional `options`, `metadata: { requesterThread, requesterEnvironment, runId }`, and `waitSeconds: 0` (so decide returns immediately). Then return `vectorItemId` (the returned item id) and `waitForDecision: true` (when the requesting thread needs the answer routed back) in `t3_submit_output` — the workflow durably waits for the human's answer and routes the resolution + verbatim note back to the requester. Do NOT also message the Master thread unless `record_decision` fails and a fallback Master route is configured.",
+          "- For P0/P1 or unowned `scout_alert` items: still route to the owning `ws` workstream via `t3_thread_send`, and call vector `record_alert` (`title`, `summary`, `dedupeKey`, `severity`, `state: \"firing\" | \"resolved\"`, `source`, `links`, `bodyMd`) instead of messaging Master.",
+          "- For milestone/deploy notices that need no human decision: call vector `record_update` (`title`, `summary`, `dedupeKey`, `category`, `severity`, `source`, `links`) instead of messaging Master.",
+        ]
+      : []),
     "",
     "Allowed actions:",
     "1. enforce_rule — the incoming message violates, omits, or asks about something already settled by a standing rule in ROUTING.md or Standing Rules (for example: closing an incident/failure with an unconfirmed root cause when a standing rule requires tracing root cause first, asking for human approval when a standing rule already authorizes direct action, or violating PR/draft/review rules). Send the concrete corrective directive directly via t3_thread_send (mode: \"auto\") to the sender (or specified target) and report it in deliveries. Supply directive, optional ruleId, and optional targetPuppet/targetThread/targetEnvironment. Do NOT escalate to Master when a standing rule already answers or forbids the request. If the sender is an auditor, reviewer, or maintainer summarizing other threads' historical violations in a pass/audit report, NEVER bounce enforce_rule back to the auditor — send directives only to the actual offending owner threads (or use noop if already resolved or record-only).",
@@ -767,10 +822,74 @@ export function buildVerifierPrompt(cfg, verify) {
 
 export function isMasterDestination(config, msg) {
   const cfg = validateConfig(config);
-  if (!msg || msg.thread !== cfg.master.thread) return false;
+  if (!cfg.master || !msg || msg.thread !== cfg.master.thread) return false;
   const msgEnv = normalizeEnvironment(msg.environment, cfg.environment);
   const masterEnv = normalizeEnvironment(cfg.master.environment, cfg.environment);
   return msgEnv === masterEnv;
+}
+
+export function isVectorDecisionTerminal(item) {
+  if (!item || typeof item !== "object") return false;
+  if (item.latestResolution && typeof item.latestResolution === "object") return true;
+  return typeof item.status === "string" && item.status !== "pending";
+}
+
+export function formatVectorResolution(item, resolution) {
+  const res = resolution || item?.latestResolution || {};
+  const action = String(res.action || item?.status || "resolved").trim();
+  const title = String(item?.title || item?.id || "decision").trim();
+  const idTag = item?.id ? " (" + String(item.id) + ")" : "";
+  const optTag = res.optionId ? " [option: " + String(res.optionId) + "]" : "";
+  const note = typeof res.note === "string" && res.note.trim() ? res.note.trim() : "";
+  const heldHint =
+    action === "held" ? " Decision deferred by user; stop waiting and proceed with other work." : "";
+  return (
+    "[Coordinator decision " +
+    action +
+    optTag +
+    "] " +
+    title +
+    idTag +
+    (note ? " — User note (follow verbatim): " + note : "") +
+    heldHint
+  );
+}
+
+export function buildVectorWebhookDecisionMessage(payload) {
+  const envelope =
+    payload?.data && typeof payload.data === "object"
+      ? payload.data
+      : payload?.payload && typeof payload.payload === "object"
+        ? payload.payload
+        : payload || {};
+  const item =
+    envelope?.item && typeof envelope.item === "object" ? envelope.item : envelope || {};
+  const resolution = envelope?.resolution || item?.latestResolution || envelope || {};
+  const itemId = String(envelope?.itemId || payload?.itemId || item?.id || "").trim();
+  const meta =
+    (item?.metadata && typeof item.metadata === "object" ? item.metadata : null) ||
+    (envelope?.metadata && typeof envelope.metadata === "object" ? envelope.metadata : null) ||
+    {};
+  const requesterThread =
+    typeof meta.requesterThread === "string" && meta.requesterThread.trim()
+      ? meta.requesterThread.trim()
+      : null;
+  const requesterEnvironment =
+    typeof meta.requesterEnvironment === "string" && meta.requesterEnvironment.trim()
+      ? meta.requesterEnvironment.trim()
+      : undefined;
+  return jsonSafe({
+    itemId,
+    event: typeof payload?.event === "string" ? payload.event : (typeof payload?.type === "string" ? payload.type : "decision.resolved"),
+    action: String(resolution?.action || item?.status || "resolved").trim(),
+    optionId: resolution?.optionId ?? null,
+    note: typeof resolution?.note === "string" ? resolution.note : "",
+    title: String(item?.title || itemId || "decision").trim(),
+    source: item?.source ?? envelope?.source ?? null,
+    requesterThread,
+    requesterEnvironment,
+    text: formatVectorResolution(item, resolution),
+  });
 }
 
 const OUTBOX_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
