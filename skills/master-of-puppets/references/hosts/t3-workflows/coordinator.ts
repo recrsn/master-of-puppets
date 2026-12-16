@@ -433,7 +433,7 @@ const decisionSchema = Schema.Struct({
   requirements: optStr,
   requesterThread: optStr,
   requesterEnvironment: optNullableStr,
-  op: optStr,
+  op: Schema.optionalKey(Schema.Literals(["upsert", "park", "unpark", "remove"])),
   thread: optStr,
   vectorItemId: optStr,
   waitForDecision: optBool,

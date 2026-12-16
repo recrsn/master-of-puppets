@@ -772,13 +772,20 @@ function resolveTarget(cfg, st, decision) {
   if (action === "update_puppet") {
     const opMap = {
       upsert: "upsert_puppet",
+      upsert_puppet: "upsert_puppet",
+      register: "upsert_puppet",
       add: "upsert_puppet",
       update: "upsert_puppet",
       remove: "remove_puppet",
+      remove_puppet: "remove_puppet",
+      delete: "remove_puppet",
       park: "park_puppet",
+      park_puppet: "park_puppet",
       unpark: "unpark_puppet",
+      unpark_puppet: "unpark_puppet",
     };
-    const kind = opMap[decision.op];
+    const rawOp = typeof decision.op === "string" ? decision.op.trim().toLowerCase() : "";
+    const kind = opMap[rawOp];
     requireThat(Boolean(kind), "Invalid update_puppet op");
     const name = decision.puppetName || decision.targetPuppet;
     requireThat(validName(name), "Invalid puppet name for update_puppet");

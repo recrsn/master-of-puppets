@@ -1046,4 +1046,16 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.match(src, /name \+ "-vector-webhook"/);
   assert.match(src, /triggers:\s*\[webhook\("vector"\)\]/);
   assert.match(src, /signal\(\{\s*workflow:\s*name,\s*channel:\s*"vector:" \+ parsed\.itemId\s*\}/);
+  assert.match(src, /op:\s*Schema\.optionalKey\(Schema\.Literals\(\["upsert",\s*"park",\s*"unpark",\s*"remove"\]\)\)/);
+
+  // update_puppet normalizes register/delete/case aliases
+  const regPlan = planExecution(
+    nonVec,
+    state,
+    { from: "master", message: "Register worker" },
+    { action: "update_puppet", op: "Register", targetPuppet: "worker-a", targetThread: "thread-w1", role: "goal" },
+  );
+  assert.equal(regPlan.kind, "update_puppet");
+  assert.equal(regPlan.mutation.kind, "upsert_puppet");
+  assert.equal(regPlan.mutation.name, "worker-a");
 });
