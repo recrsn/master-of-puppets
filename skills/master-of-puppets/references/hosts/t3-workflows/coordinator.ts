@@ -598,7 +598,11 @@ workflow(
         }
       }
 
-      if (vectorItemId && decision.value.waitForDecision !== false) {
+      if (
+        vectorItemId &&
+        vectorItemId.startsWith("dec_") &&
+        decision.value.waitForDecision !== false
+      ) {
         const senderPuppet = state.puppets?.[incoming.from];
         const requesterThread =
           decision.value.requesterThread || incoming.fromThread || senderPuppet?.thread || null;

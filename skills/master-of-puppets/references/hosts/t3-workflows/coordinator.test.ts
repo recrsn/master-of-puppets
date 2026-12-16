@@ -1047,6 +1047,26 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.match(src, /triggers:\s*\[webhook\("vector"\)\]/);
   assert.match(src, /signal\(\{\s*workflow:\s*name,\s*channel:\s*"vector:" \+ parsed\.itemId\s*\}/);
   assert.match(src, /op:\s*Schema\.optionalKey\(Schema\.Literals\(\["upsert",\s*"park",\s*"unpark",\s*"remove"\]\)\)/);
+  assert.match(src, /vectorItemId\.startsWith\("dec_"\)/);
+
+  // Vector-enabled prompt does not contradict itself with direct Master send on escalate_master
+  assert.doesNotMatch(promptWithVec, /2\. escalate_master[\s\S]*Send directly to Master via t3_thread_send/);
+
+  // action: "answered" preserves answer field even when note is null
+  const answeredParsed = buildVectorWebhookDecisionMessage({
+    event: "decision.resolved",
+    payload: {
+      itemId: "dec_ans1",
+      action: "answered",
+      answer: "Ignore",
+      note: null,
+      source: "billing-worker",
+      metadata: { requesterThread: "thread-b" },
+    },
+  });
+  assert.equal(answeredParsed.itemId, "dec_ans1");
+  assert.equal(answeredParsed.answer, "Ignore");
+  assert.match(answeredParsed.text, /\[Coordinator decision answered\] dec_ans1 — Answer: Ignore/);
 
   // update_puppet normalizes register/delete/case aliases
   const regPlan = planExecution(

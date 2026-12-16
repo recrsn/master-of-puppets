@@ -390,12 +390,22 @@ export function buildDecisionPrompt(
     "",
     "Allowed actions:",
     "1. enforce_rule — the incoming message violates, omits, or asks about something already settled by a standing rule in ROUTING.md or Standing Rules (for example: closing an incident/failure with an unconfirmed root cause when a standing rule requires tracing root cause first, asking for human approval when a standing rule already authorizes direct action, or violating PR/draft/review rules). Send the concrete corrective directive directly via t3_thread_send (mode: \"auto\") to the sender (or specified target) and report it in deliveries. Supply directive, optional ruleId, and optional targetPuppet/targetThread/targetEnvironment. Do NOT escalate to Master when a standing rule already answers or forbids the request. If the sender is an auditor, reviewer, or maintainer summarizing other threads' historical violations in a pass/audit report, NEVER bounce enforce_rule back to the auditor — send directives only to the actual offending owner threads (or use noop if already resolved or record-only).",
-    "2. escalate_master — sender reports a genuine blocker or needs a user/master decision NOT already answered by a standing rule in ROUTING.md or Standing Rules (e.g., hard-gated approvals, ambiguous ownership, missing credentials, or explicit policy exceptions). Send directly to Master via t3_thread_send (mode: \"auto\") and report it in deliveries. Never use escalate_master to ask Master whether to enforce an existing standing rule — use enforce_rule instead.",
+    "2. escalate_master — sender reports a genuine blocker or needs a user/master decision NOT already answered by a standing rule in ROUTING.md or Standing Rules (e.g., hard-gated approvals, ambiguous ownership, missing credentials, or explicit policy exceptions). " +
+      (cfg.vector?.enabled
+        ? "Call vector `record_decision` (`waitSeconds: 0`) and return `vectorItemId` (`dec_...`) + `waitForDecision: true` in `t3_submit_output`; do NOT send to the Master thread unless `record_decision` fails."
+        : "Send directly to Master via t3_thread_send (mode: \"auto\") and report it in deliveries.") +
+      " Never use escalate_master to ask Master whether to enforce an existing standing rule — use enforce_rule instead.",
     "3. route_work — work item or directive from master; send directly via t3_thread_send (mode: \"auto\") to the matching active WS/Goal per ROUTING.md and report it in deliveries (also supply targetPuppet and/or targetThread). Never route a message back to the sender's own thread (use enforce_rule to reply with a standing-rule directive, or noop if no action is needed). If no active owner matches or the owner is parked, use escalate_master instead.",
     "4. launch_thread — request to start a new Goal, WS, or Scout thread (workflow executes launch). Supply puppetName (lowercase slug), role (goal|ws|scout), topics, project, title, prompt, and optional environment (omit for local host)/worktree/branch/notes.",
-    "5. scout_alert — alert from a scout; send directly via t3_thread_send (mode: \"auto\") to the matching active standing workstream (role=ws) and report it in deliveries (also supply targetPuppet, severity P0|P1|P2, and notifyMaster). Do NOT route production incidents or scout alerts to active goal threads (role=goal) unless the goal is explicitly in its post-deploy monitoring phase and the alert directly concerns its monitored rollout. Also send to Master (and set notifyMaster=true) for P0 / high severity or when no active owner exists.",
+    "5. scout_alert — alert from a scout; send directly via t3_thread_send (mode: \"auto\") to the matching active standing workstream (role=ws) and report it in deliveries (also supply targetPuppet, severity P0|P1|P2, and notifyMaster). Do NOT route production incidents or scout alerts to active goal threads (role=goal) unless the goal is explicitly in its post-deploy monitoring phase and the alert directly concerns its monitored rollout. " +
+      (cfg.vector?.enabled
+        ? "For P0/P1 or when no active owner exists, call vector `record_alert` (set `waitForDecision: false`) instead of messaging Master."
+        : "Also send to Master (and set notifyMaster=true) for P0 / high severity or when no active owner exists."),
     "6. verify_pr — WS or Goal reports a PR is ready for verification (workflow runs configured verifier). Supply prUrl (https), optional head/base/project/requirements, and summary.",
-    "7. deployment_watch — deploy request or watch on a deploy/release; send directly via t3_thread_send (mode: \"auto\") to an active watcher scout configured in ROUTING.md / roster (and also to Master for deploy requests needing release decision/approval or when no active watcher scout is available), and report all sends in deliveries.",
+    "7. deployment_watch — deploy request or watch on a deploy/release; send directly via t3_thread_send (mode: \"auto\") to an active watcher scout configured in ROUTING.md / roster and report sends in deliveries. " +
+      (cfg.vector?.enabled
+        ? "Only if a release decision/approval is needed (or no active watcher scout is available), call vector `record_decision` (`waitSeconds: 0`) and return `vectorItemId` (`dec_...`) + `waitForDecision: true`; for routine deploy milestones use vector `record_update` (`waitForDecision: false`) — never send routine deploy FYIs to the Master thread."
+        : "(And also send to Master for deploy requests needing release decision/approval or when no active watcher scout is available.)"),
     "8. update_puppet — request to add, update, park, unpark, or remove a puppet in coordinator state (workflow mutates state).",
     "9. noop — routine FYI, record-only notice, routine green release update, resolved triage report needing no further action, or heartbeat that requires no routing (never escalate_master for these).",
     "",
@@ -841,12 +851,41 @@ export function isVectorDecisionTerminal(item) {
   return typeof item.status === "string" && item.status !== "pending";
 }
 
+function stringifyVectorAnswer(value) {
+  if (value === undefined || value === null) return "";
+  if (typeof value === "string") return value.trim();
+  if (Array.isArray(value)) {
+    return value
+      .map((v) => stringifyVectorAnswer(v))
+      .filter(Boolean)
+      .join(", ");
+  }
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return String(value);
+    }
+  }
+  return String(value).trim();
+}
+
 export function formatVectorResolution(item, resolution) {
   const res = resolution || item?.latestResolution || {};
   const action = String(res.action || item?.status || "resolved").trim();
-  const title = String(item?.title || item?.id || "decision").trim();
-  const idTag = item?.id ? " (" + String(item.id) + ")" : "";
-  const optTag = res.optionId ? " [option: " + String(res.optionId) + "]" : "";
+  const itemId = item?.id || item?.itemId || "";
+  const title = String(item?.title || itemId || "decision").trim();
+  const idTag = itemId && title !== itemId ? " (" + String(itemId) + ")" : "";
+  const optParts = [];
+  if (res.optionId) optParts.push(String(res.optionId));
+  if (Array.isArray(res.optionIds) && res.optionIds.length) {
+    for (const o of res.optionIds) if (o && !optParts.includes(String(o))) optParts.push(String(o));
+  }
+  if (Array.isArray(res.choices) && res.choices.length) {
+    for (const c of res.choices) if (c && !optParts.includes(String(c))) optParts.push(String(c));
+  }
+  const optTag = optParts.length ? " [option: " + optParts.join(", ") + "]" : "";
+  const answer = stringifyVectorAnswer(res.answer);
   const note = typeof res.note === "string" && res.note.trim() ? res.note.trim() : "";
   const heldHint =
     action === "held" ? " Decision deferred by user; stop waiting and proceed with other work." : "";
@@ -857,6 +896,7 @@ export function formatVectorResolution(item, resolution) {
     "] " +
     title +
     idTag +
+    (answer ? " — Answer: " + answer : "") +
     (note ? " — User note (follow verbatim): " + note : "") +
     heldHint
   );
@@ -885,17 +925,20 @@ export function buildVectorWebhookDecisionMessage(payload) {
     typeof meta.requesterEnvironment === "string" && meta.requesterEnvironment.trim()
       ? meta.requesterEnvironment.trim()
       : undefined;
+  const answer = stringifyVectorAnswer(resolution?.answer ?? envelope?.answer);
+  const itemWithId = itemId && !item?.id ? { ...item, id: itemId } : item;
   return jsonSafe({
     itemId,
     event: typeof payload?.event === "string" ? payload.event : (typeof payload?.type === "string" ? payload.type : "decision.resolved"),
     action: String(resolution?.action || item?.status || "resolved").trim(),
     optionId: resolution?.optionId ?? null,
+    ...(answer ? { answer } : {}),
     note: typeof resolution?.note === "string" ? resolution.note : "",
-    title: String(item?.title || itemId || "decision").trim(),
+    title: String(itemWithId?.title || itemId || "decision").trim(),
     source: item?.source ?? envelope?.source ?? null,
     requesterThread,
     requesterEnvironment,
-    text: formatVectorResolution(item, resolution),
+    text: formatVectorResolution(itemWithId, { ...resolution, ...(answer ? { answer } : {}) }),
   });
 }
 
