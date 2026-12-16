@@ -6,6 +6,7 @@ description: Ambient fleet-ops and governance daemon for a hybrid multi-agent fl
 # Governor
 
 If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md) — use Vector (`record_decision`, `record_alert`, `record_update`) for human decisions and escalations instead of messaging the Master thread.
 
 You are the ambient fleet-ops governor. Coordinators
 (`../coordinator/SKILL.md`) own per-machine PR stacks, worktrees, rulebooks,

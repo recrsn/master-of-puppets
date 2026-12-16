@@ -976,6 +976,7 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.equal(vecOnly.vector.url, "http://127.0.0.1:4310");
   assert.equal(vecOnly.vector.waitTimeoutSeconds, 45);
   assert.equal(vecOnly.vector.maxWaitPolls, 20);
+  assert.equal(vecOnly.vector.fallbackToMaster, false);
   assert.equal(isMasterDestination(vecOnly, { thread: "any" }), false);
 
   // Invalid vector URL rejected
@@ -1055,6 +1056,8 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
 
   // Vector-enabled prompt does not contradict itself with direct Master send on escalate_master
   assert.doesNotMatch(promptWithVec, /2\. escalate_master[\s\S]*Send directly to Master via t3_thread_send/);
+  assert.match(promptWithVec, /NEVER send messages to the Master thread from this workflow/);
+  assert.match(src, /Coordinator workflow refuses Master delivery when Vector is enabled without fallbackToMaster/);
 
   // action: "answered" preserves answer field even when note is null
   const answeredParsed = buildVectorWebhookDecisionMessage({
@@ -1082,4 +1085,60 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.equal(regPlan.kind, "update_puppet");
   assert.equal(regPlan.mutation.kind, "upsert_puppet");
   assert.equal(regPlan.mutation.name, "worker-a");
+});
+
+test("remote intake webhook starts main coordinator workflow and coord.py posts to intakeUrl", () => {
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /const mainWorkflow = workflow\(/);
+  assert.match(src, /name \+ "-intake"/);
+  assert.match(src, /triggers:\s*\[webhook\("intake"\)\]/);
+  assert.match(src, /start\(mainWorkflow,\s*parsed\.incoming,\s*\{\s*key:\s*parsed\.key\s*\}\)/);
+
+  const out = execFileSync(
+    "python3",
+    [
+      "-c",
+      `
+import importlib.util, io, json, sys
+from contextlib import redirect_stdout
+spec = importlib.util.spec_from_file_location("coord", "mop/coord.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+seen = {}
+class FakeResp:
+    status = 202
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self): return b'{"runId":"intake-1"}'
+def fake_urlopen(req, timeout=None):
+    seen["url"] = req.full_url
+    seen["headers"] = {k.lower(): v for k, v in req.header_items()}
+    seen["body"] = json.loads(req.data.decode("utf-8"))
+    seen["timeout"] = timeout
+    return FakeResp()
+mod.load_config = lambda: {
+    "space": "local",
+    "environment": "env-remote",
+    "intakeUrl": "http://127.0.0.1:3773/api/hooks/demo-intake",
+}
+mod.t3 = lambda *a, **kw: (_ for _ in ()).throw(AssertionError("should not invoke local t3 cli"))
+mod.urllib.request.urlopen = fake_urlopen
+sys.argv = ["coord.py", "send", "--from", "worker-1", "--thread", "thread-1", "--key", "k-123", "Hello hub"]
+buf = io.StringIO()
+with redirect_stdout(buf):
+    mod.main()
+res = json.loads(buf.getvalue())
+assert res["status"] == "submitted" and res["httpStatus"] == 202 and res["key"] == "k-123", res
+assert seen["url"] == "http://127.0.0.1:3773/api/hooks/demo-intake", seen
+assert seen["headers"]["idempotency-key"] == "k-123", seen["headers"]
+assert seen["body"]["from"] == "worker-1", seen["body"]
+assert seen["body"]["fromThread"] == "thread-1", seen["body"]
+assert seen["body"]["fromEnvironment"] == "env-remote", seen["body"]
+assert seen["body"]["message"] == "Hello hub", seen["body"]
+print("OK")
+`,
+    ],
+    { cwd: new URL(".", import.meta.url), encoding: "utf8" },
+  );
+  assert.equal(out.trim(), "OK");
 });

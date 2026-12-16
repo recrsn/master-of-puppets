@@ -120,3 +120,26 @@ python3 -I "$coord" outbox list
 python3 -I "$coord" outbox ack <id> [...]
 python3 -I "$coord" outbox flush --wait
 ```
+
+## Single-hub remote intake (`intakeUrl`)
+
+If you prefer running a single coordinator on an always-on hub host and letting
+other machines submit into it without running their own coordinator workflow:
+
+1. On the hub host, list the registered `mop-<space>-intake` webhook URL via
+   `t3 workflow hooks --json`.
+2. On a remote client machine (reachable over localhost port-forwarding or your
+   private network), set `intakeUrl` and that client's `environment` ID in
+   `~/.t3/workflows/mop/local.json`:
+
+```json
+{
+  "space": "local",
+  "environment": "remote-client-environment-id",
+  "intakeUrl": "http://127.0.0.1:3773/api/hooks/..."
+}
+```
+
+3. `python3 -I "$coord" send "..."` will `POST` the payload directly to the
+   hub's `mop-<space>-intake` webhook with an `Idempotency-Key` header and the
+   client's `fromEnvironment`, starting `mop-<space>` on the hub.

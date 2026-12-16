@@ -58,7 +58,7 @@ function readRulesMarkdown(cfg) {
 const prefix = "mop/" + bootConfig.space + "/";
 const name = "mop-" + bootConfig.space;
 
-const { workflow, step, store, within, agent, wait, signal, skip, webhook, WebhookRequest } = T3;
+const { workflow, step, store, within, agent, wait, signal, skip, start, webhook, WebhookRequest } = T3;
 const json = { returns: Schema.Json };
 const entry = (key) => store.entry(prefix + key, Schema.Json);
 const stateEntry = entry("state");
@@ -145,6 +145,11 @@ function deliver(cfg, label, messages, runId) {
       let receipt;
       const currentCfg = yield* Effect.try(liveConfig);
       const isMaster = isMasterDestination(cfg, msg) || isMasterDestination(currentCfg, msg);
+      if (isMaster && currentCfg.vector?.enabled && !currentCfg.vector.fallbackToMaster) {
+        return yield* Effect.fail(
+          "Coordinator workflow refuses Master delivery when Vector is enabled without fallbackToMaster",
+        );
+      }
       const targetThread = isMaster ? currentCfg.master.thread : msg.thread;
       const targetEnv = normalizeEnvironment(
         isMaster ? currentCfg.master.environment : msg.environment,
@@ -478,7 +483,7 @@ const decisionSchema = Schema.Struct({
   deliveries: Schema.optionalKey(Schema.Array(directDeliverySchema)),
 });
 
-workflow(
+const mainWorkflow = workflow(
   name,
   {
     version: 4,
@@ -570,6 +575,9 @@ workflow(
               const env = normalizeEnvironment(d.environment, currentCfg.environment);
               const isMaster =
                 isMasterDestination(cfg, d) || isMasterDestination(currentCfg, d);
+              if (isMaster && currentCfg.vector?.enabled && !currentCfg.vector.fallbackToMaster) {
+                continue;
+              }
               const targetThread = isMaster && currentCfg.master ? currentCfg.master.thread : d.thread;
               const targetEnv = normalizeEnvironment(
                 isMaster && currentCfg.master ? currentCfg.master.environment : env,
@@ -1155,5 +1163,79 @@ workflow(
       itemId: parsed.itemId,
       action: parsed.action,
     };
+  }),
+);
+
+workflow(
+  name + "-intake",
+  {
+    version: 1,
+    payload: WebhookRequest,
+    triggers: [webhook("intake")],
+    resumeAfter: ["30 seconds"],
+  },
+  Effect.fn(function* (req, run) {
+    const parsed = yield* step(
+      "parse-intake",
+      json,
+      Effect.sync(() => {
+        let body = {};
+        try {
+          body = req?.body ? JSON.parse(req.body) : {};
+        } catch {
+          return { valid: false, reason: "invalid intake JSON body" };
+        }
+        if (!body || typeof body !== "object") {
+          return { valid: false, reason: "invalid intake payload" };
+        }
+        const message = typeof body.message === "string" ? body.message.trim() : "";
+        if (!message) {
+          return { valid: false, reason: "ignored empty intake message" };
+        }
+        const fromThread =
+          typeof body.fromThread === "string" && body.fromThread.trim()
+            ? body.fromThread.trim()
+            : undefined;
+        const fromEnvironment =
+          typeof body.fromEnvironment === "string" && body.fromEnvironment.trim()
+            ? body.fromEnvironment.trim()
+            : undefined;
+        const from =
+          typeof body.from === "string" && body.from.trim()
+            ? body.from.trim()
+            : fromThread || "remote";
+        const incoming: Record<string, unknown> = { from, message };
+        if (fromThread) incoming.fromThread = fromThread;
+        if (fromEnvironment) incoming.fromEnvironment = fromEnvironment;
+        if (body.pr && typeof body.pr === "object" && typeof body.pr.url === "string" && body.pr.url.trim()) {
+          const pr: Record<string, string> = { url: body.pr.url.trim() };
+          for (const field of ["head", "base", "project", "requirements"]) {
+            if (typeof body.pr[field] === "string" && body.pr[field].trim()) {
+              pr[field] = body.pr[field].trim();
+            }
+          }
+          incoming.pr = pr;
+        }
+        const headers = req?.headers && typeof req.headers === "object" ? req.headers : {};
+        const headerKey =
+          typeof headers["idempotency-key"] === "string" && headers["idempotency-key"].trim()
+            ? headers["idempotency-key"].trim()
+            : undefined;
+        const key =
+          typeof body.key === "string" && body.key.trim()
+            ? body.key.trim()
+            : headerKey || "intake-" + run.id;
+        return { valid: true, incoming, key };
+      }),
+    );
+    if (!parsed.valid) {
+      return yield* skip(String(parsed.reason || "ignored invalid intake payload"));
+    }
+    const started = yield* step(
+      "start-main",
+      json,
+      start(mainWorkflow, parsed.incoming, { key: parsed.key }),
+    );
+    return { status: "started", key: parsed.key, started };
   }),
 );

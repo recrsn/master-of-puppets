@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import time
+import urllib.request
 
 ROOT = Path(__file__).resolve().parent
 
@@ -37,6 +38,26 @@ def start_and_wait(config, workflow, key, payload, wait=False):
     if run.get("detail") and run["status"] != "completed":
         out["detail"] = run["detail"]
     return out
+
+
+def post_intake(intake_url, key, payload):
+    body = json.dumps(dict(payload, key=key)).encode("utf-8")
+    req = urllib.request.Request(
+        intake_url,
+        data=body,
+        headers={
+            "Content-Type": "application/json",
+            "Idempotency-Key": key,
+        },
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        raw = resp.read().decode("utf-8", errors="replace").strip()
+        try:
+            data = json.loads(raw) if raw else {}
+        except ValueError:
+            data = {"raw": raw}
+        return {"status": "submitted", "httpStatus": resp.status, "key": key, "response": data}
 
 
 def main():
@@ -253,8 +274,10 @@ def main():
         payload = {"from": sender, "message": a.message}
         if from_thread:
             payload["fromThread"] = from_thread
-        if a.from_env:
-            payload["fromEnvironment"] = a.from_env
+        intake_url = cfg.get("intakeUrl")
+        from_env = a.from_env or (cfg.get("environment") if intake_url else None)
+        if from_env:
+            payload["fromEnvironment"] = from_env
         if a.pr_url:
             pr = {"url": a.pr_url}
             if a.pr_head:
@@ -269,7 +292,7 @@ def main():
         key = a.key or "msg-" + hashlib.sha256(
             json.dumps([payload, int(time.time() * 1000)], sort_keys=True).encode()
         ).hexdigest()[:24]
-        res = start_and_wait(cfg, wf, key, payload, wait=a.wait)
+        res = post_intake(intake_url, key, payload) if intake_url else start_and_wait(cfg, wf, key, payload, wait=a.wait)
         print(json.dumps(res))
         return
 

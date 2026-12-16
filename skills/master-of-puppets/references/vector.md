@@ -6,10 +6,22 @@ Master thread and local coordinator routes unchanged.
 
 ## Role in a master-of-puppets fleet
 
-When Vector is enabled (`vector.enabled: true` in workflow config), Vector
-replaces the Master chat thread as the primary surface for human-facing
-decisions, alerts, and updates. The Master thread remains optional (as a
-fallback when Vector is unreachable, or for explicit chat directives).
+When Vector is enabled (`vector.enabled: true` in workflow config), Vector is
+the sole surface for human-facing decisions, alerts, and status updates:
+
+- **Coordinator workflow (`t3-workflows`):** Never messages the Master thread
+  (`fallbackToMaster` defaults to `false`). All human decisions, P0/P1/unowned
+  alerts, and milestone updates go to Vector MCP (`record_decision`,
+  `record_alert`, `record_update`), and decision resolutions route back to the
+  requesting puppet via webhook + signal.
+- **Governor:** Uses Vector MCP (`record_decision`, `record_alert`,
+  `record_update`) for human decisions and escalations instead of messaging the
+  Master thread.
+- **Master:** Reads and manages human decisions, alerts, and updates through
+  Vector MCP (`list_items`, `get_item`, `resolve_decision`, `update_item`),
+  coordinates fleet operations with Governor, and may still send new user tasks
+  or directives *to* the coordinator workflow (`route_work`, `launch_thread`,
+  `update_puppet`).
 
 | Signal | Vector MCP tool | Notes |
 |---|---|---|
@@ -64,9 +76,11 @@ Prefer the lowest-overhead mechanism supported by the caller's host:
   "vector": {
     "enabled": true,
     "url": "http://127.0.0.1:4310",
+    "waitMode": "webhook",
+    "waitTimeout": "7 days",
     "waitTimeoutSeconds": 50,
     "maxWaitPolls": 360,
-    "fallbackToMaster": true
+    "fallbackToMaster": false
   }
 }
 ```
