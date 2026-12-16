@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   buildDecisionPrompt,
+  buildVectorAlertIntakePayload,
   buildVectorWebhookDecisionMessage,
   buildVerifierPrompt,
   compactRulesMarkdown,
@@ -1046,12 +1047,12 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.match(src, /"vector-wait-" \+ poll/);
   assert.match(src, /name \+ "-vector-webhook"/);
   assert.match(src, /triggers:\s*\[webhook\("vector"\)\]/);
-  assert.match(src, /signal\(\{\s*workflow:\s*name,\s*channel:\s*"vector:" \+ parsed\.itemId\s*\}/);
+  assert.match(src, /signal\(\{\s*workflow:\s*name,\s*channel:\s*"vector:" \+ (?:parsed|dec)\.itemId\s*\}/);
   assert.match(src, /op:\s*Schema\.optionalKey\(Schema\.Literals\(\["upsert",\s*"park",\s*"unpark",\s*"remove"\]\)\)/);
   assert.match(src, /vectorItemId\.startsWith\("dec_"\)/);
   assert.match(src, /agent\.try\("send-" \+ label \+ "-" \+ i/);
   assert.match(src, /"send-" \+ label \+ "-" \+ i \+ "-cli"/);
-  assert.match(src, /sigStatus === "buffered" &&[\s\S]*parsed\.requesterThread/);
+  assert.match(src, /sigStatus === "buffered" &&[\s\S]*(?:parsed|dec)\.requesterThread/);
   assert.match(src, /async function fetchVectorItemHttp\(/);
 
   // Vector-enabled prompt does not contradict itself with direct Master send on escalate_master
@@ -1143,4 +1144,73 @@ print("OK")
     { cwd: new URL(".", import.meta.url), encoding: "utf8" },
   );
   assert.equal(out.trim(), "OK");
+});
+
+test("vector alert.updated webhook builds coordinator intake payload and guards loops/acks", () => {
+  // New firing alert routes to coordinator
+  const fired = buildVectorAlertIntakePayload({
+    eventType: "alert.updated",
+    cursor: 42,
+    payload: {
+      itemId: "alt_123",
+      dedupeKey: "prod-api-5xx",
+      title: "API 5xx spike",
+      summary: "Error rate 4.2% on gateway",
+      status: "firing",
+      previousStatus: null,
+      severity: "P1",
+      previousSeverity: null,
+      source: "scout-prod-alerts",
+      links: [{ label: "Dashboard", url: "https://example.com/dash" }],
+      metadata: { requesterThread: "thread-scout-1" },
+    },
+  });
+  assert.equal(fired.route, true);
+  assert.equal(fired.key, "vector-alert-alt_123-firing-c42");
+  assert.equal(fired.incoming.from, "scout-prod-alerts");
+  assert.equal(fired.incoming.fromThread, "thread-scout-1");
+  assert.match(fired.incoming.message, /\[Vector Alert P1\] API 5xx spike \(alt_123, dedupeKey=prod-api-5xx\)/);
+  assert.match(fired.incoming.message, /do NOT call record_alert again/);
+
+  // Recovery routes with RESOLVED tag
+  const resolved = buildVectorAlertIntakePayload({
+    eventType: "alert.updated",
+    cursor: 43,
+    payload: {
+      itemId: "alt_123",
+      dedupeKey: "prod-api-5xx",
+      title: "API 5xx spike",
+      summary: "Recovered",
+      status: "resolved",
+      previousStatus: "firing",
+      severity: "P1",
+      source: "scout-prod-alerts",
+    },
+  });
+  assert.equal(resolved.route, true);
+  assert.match(resolved.incoming.message, /\[Vector Alert RESOLVED\] API 5xx spike/);
+
+  // Acknowledged / silenced skipped
+  const acked = buildVectorAlertIntakePayload({
+    eventType: "alert.updated",
+    payload: { itemId: "alt_123", status: "acknowledged", previousStatus: "firing", severity: "P1" },
+  });
+  assert.equal(acked.route, false);
+
+  // Coordinator-origin alert skipped to prevent feedback loops
+  const loop = buildVectorAlertIntakePayload({
+    eventType: "alert.updated",
+    payload: {
+      itemId: "alt_999",
+      status: "firing",
+      previousStatus: null,
+      severity: "P1",
+      metadata: { origin: "coordinator" },
+    },
+  });
+  assert.equal(loop.route, false);
+
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /eventType === "alert\.updated"/);
+  assert.match(src, /"start-main-from-alert"/);
 });

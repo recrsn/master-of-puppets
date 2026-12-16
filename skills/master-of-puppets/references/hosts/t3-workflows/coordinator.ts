@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   buildDecisionPrompt,
+  buildVectorAlertIntakePayload,
   buildVectorWebhookDecisionMessage,
   buildVerifierPrompt,
   emptyState,
@@ -1098,6 +1099,20 @@ workflow(
       json,
       Effect.tryPromise(async () => {
         const body = req?.body ? JSON.parse(req.body) : {};
+        const headerEvent =
+          req?.headers && typeof req.headers === "object"
+            ? String(req.headers["x-vector-event"] || "").trim()
+            : "";
+        const eventType = String(body?.eventType || body?.event || body?.type || headerEvent || "").trim();
+        if (eventType === "alert.updated") {
+          return {
+            kind: "alert",
+            alert: buildVectorAlertIntakePayload(
+              { ...body, eventType: "alert.updated" },
+              "vector-alert-" + run.id,
+            ),
+          };
+        }
         const initial = buildVectorWebhookDecisionMessage(body);
         if (
           initial.itemId &&
@@ -1106,48 +1121,71 @@ workflow(
         ) {
           const item = await fetchVectorItemHttp(cfg.vector.url, initial.itemId);
           if (item) {
-            return buildVectorWebhookDecisionMessage({
-              event: initial.event,
-              itemId: initial.itemId,
-              item,
-              resolution: {
-                action: initial.action,
-                optionId: initial.optionId,
-                ...(initial.answer ? { answer: initial.answer } : {}),
-                note: initial.note || item?.latestResolution?.note || "",
-                ...(item?.latestResolution || {}),
-              },
-            });
+            return {
+              kind: "decision",
+              decision: buildVectorWebhookDecisionMessage({
+                event: initial.event,
+                itemId: initial.itemId,
+                item,
+                resolution: {
+                  action: initial.action,
+                  optionId: initial.optionId,
+                  ...(initial.answer ? { answer: initial.answer } : {}),
+                  note: initial.note || item?.latestResolution?.note || "",
+                  ...(item?.latestResolution || {}),
+                },
+              }),
+            };
           }
         }
-        return initial;
+        return { kind: "decision", decision: initial };
       }),
     );
-    if (!parsed.itemId || (parsed.event && parsed.event !== "decision.resolved")) {
-      return yield* skip("ignored non-decision webhook: " + String(parsed.event || "unknown"));
+    if (parsed.kind === "alert") {
+      const alert = parsed.alert;
+      if (!alert?.route) {
+        return yield* skip(String(alert?.reason || "ignored vector alert event"));
+      }
+      const started = yield* step(
+        "start-main-from-alert",
+        json,
+        start(mainWorkflow, alert.incoming, { key: alert.key }),
+      );
+      return {
+        status: "routed_alert",
+        itemId: alert.itemId,
+        alertStatus: alert.status,
+        severity: alert.severity,
+        key: alert.key,
+        started,
+      };
+    }
+    const dec = parsed.decision ?? parsed;
+    if (!dec.itemId || (dec.event && dec.event !== "decision.resolved")) {
+      return yield* skip("ignored non-decision webhook: " + String(dec.event || "unknown"));
     }
     const sigStatus = yield* step(
       "signal-vector-decision",
       json,
-      signal({ workflow: name, channel: "vector:" + parsed.itemId }, parsed, {
-        id: "vector-res-" + parsed.itemId,
+      signal({ workflow: name, channel: "vector:" + dec.itemId }, dec, {
+        id: "vector-res-" + dec.itemId,
       }),
     );
     if (
       sigStatus === "buffered" &&
-      parsed.requesterThread &&
-      parsed.requesterThread !== cfg.governor
+      dec.requesterThread &&
+      dec.requesterThread !== cfg.governor
     ) {
-      const targetEnv = normalizeEnvironment(parsed.requesterEnvironment, cfg.environment);
+      const targetEnv = normalizeEnvironment(dec.requesterEnvironment, cfg.environment);
       const counts = yield* deliver(
         cfg,
         "vector-webhook",
         [
           {
-            thread: parsed.requesterThread,
+            thread: dec.requesterThread,
             ...(targetEnv ? { environment: targetEnv } : {}),
             label: "vector-webhook",
-            text: parsed.text,
+            text: dec.text,
           },
         ],
         run.id,
@@ -1155,8 +1193,8 @@ workflow(
       return {
         status: "delivered_direct",
         delivery: sigStatus,
-        itemId: parsed.itemId,
-        action: parsed.action,
+        itemId: dec.itemId,
+        action: dec.action,
         delivered: counts.delivered,
         outboxed: counts.outboxed,
       };
@@ -1164,8 +1202,8 @@ workflow(
     return {
       status: "signaled",
       delivery: sigStatus,
-      itemId: parsed.itemId,
-      action: parsed.action,
+      itemId: dec.itemId,
+      action: dec.action,
     };
   }),
 );

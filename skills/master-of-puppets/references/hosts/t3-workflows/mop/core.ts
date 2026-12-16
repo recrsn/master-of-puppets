@@ -391,7 +391,7 @@ export function buildDecisionPrompt(
             (cfg.vector.fallbackToMaster
               ? " Do NOT also message the Master thread unless `record_decision` fails and a fallback Master route is configured."
               : " NEVER message the Master thread."),
-          "- For P0/P1 or unowned `scout_alert` items: still route to the owning `ws` workstream via `t3_thread_send`, and call vector `record_alert` (`title`, `summary`, `dedupeKey`, `severity`, `state: \"firing\" | \"resolved\"`, `source`, `links`, `bodyMd`) instead of messaging Master. Before creating a new `firing` alert, call vector `list_items` (`type: \"alert\"`) to check existing `firing`/`acknowledged` alerts and reuse the existing `dedupeKey` for the same ongoing incident (use stable incident/monitor slugs for `dedupeKey` — never embed `runId`s or random suffixes).",
+          "- For P0/P1 or unowned `scout_alert` items that arrived via `coord.py send` (NOT already from Vector): still route to the owning `ws` workstream via `t3_thread_send`, and call vector `record_alert` (`title`, `summary`, `dedupeKey`, `severity`, `state: \"firing\" | \"resolved\"`, `source`, `links`, `bodyMd`, `metadata: { origin: \"coordinator\" }`) instead of messaging Master. Before creating a new `firing` alert, call vector `list_items` (`type: \"alert\"`) to check existing `firing`/`acknowledged` alerts and reuse the existing `dedupeKey` for the same ongoing incident (use stable incident/monitor slugs for `dedupeKey` — never embed `runId`s or random suffixes). If the incoming message is already a `[Vector Alert ...]` webhook event, do NOT call `record_alert` again — only route it to the owning `ws` (or `noop` if resolved and no WS action is needed).",
           "- Clearing resolved Vector alerts (CRITICAL — applies even when action is `noop`): Whenever a scout or owning WS/Goal reports that a previously alerted incident, monitor, or release failure has recovered, resolved, cleared, or subsided, call vector `list_items` (`type: \"alert\"`) to find matching open (`firing` or `acknowledged`) alerts and resolve EVERY matching alert (including duplicates) via `record_alert` (`state: \"resolved\"` with the exact existing `dedupeKey`) or `update_item` (`itemId`, `status: \"resolved\"`, with recovery evidence in `summary`). Never leave recovered incidents open in Vector.",
           "- For milestone/deploy notices that need no human decision: call vector `record_update` (`title`, `summary`, `dedupeKey`, `category`, `severity`, `source`, `links`) instead of messaging Master.",
         ]
@@ -952,6 +952,121 @@ export function buildVectorWebhookDecisionMessage(payload) {
     requesterThread,
     requesterEnvironment,
     text: formatVectorResolution(itemWithId, { ...resolution, ...(answer ? { answer } : {}) }),
+  });
+}
+
+export function buildVectorAlertIntakePayload(webhookBody, fallbackKey = "vector-alert") {
+  const body = webhookBody && typeof webhookBody === "object" ? webhookBody : {};
+  const event = String(body.eventType || body.event || body.type || "").trim();
+  const p =
+    body.payload && typeof body.payload === "object"
+      ? body.payload
+      : body.data && typeof body.data === "object"
+        ? body.data
+        : body;
+  const itemId = String(p?.itemId || p?.id || body?.itemId || "").trim();
+  const status = String(p?.status || "").trim().toLowerCase();
+  const previousStatus =
+    typeof p?.previousStatus === "string" && p.previousStatus.trim()
+      ? p.previousStatus.trim().toLowerCase()
+      : null;
+  const severity = String(p?.severity || "P2").trim();
+  const previousSeverity =
+    typeof p?.previousSeverity === "string" && p.previousSeverity.trim()
+      ? p.previousSeverity.trim()
+      : null;
+  const dedupeKey = typeof p?.dedupeKey === "string" && p.dedupeKey.trim() ? p.dedupeKey.trim() : null;
+  const title = String(p?.title || itemId || "Vector alert").trim();
+  const summary = typeof p?.summary === "string" ? p.summary.trim() : "";
+  const note = typeof p?.note === "string" ? p.note.trim() : "";
+  const source = typeof p?.source === "string" && p.source.trim() ? p.source.trim() : "vector-alert";
+  const meta = p?.metadata && typeof p.metadata === "object" ? p.metadata : {};
+
+  if (!itemId) {
+    return jsonSafe({ route: false, reason: "missing alert itemId", event });
+  }
+  if (meta.origin === "coordinator" || source === "coordinator") {
+    return jsonSafe({ route: false, reason: "ignored coordinator-origin alert to prevent loop", event, itemId });
+  }
+  if (status === "acknowledged" || status === "silenced") {
+    return jsonSafe({ route: false, reason: "ignored alert status " + status, event, itemId, status });
+  }
+
+  const isNewFiring = status === "firing" && previousStatus === null;
+  const isRefire = status === "firing" && previousStatus !== null && previousStatus !== "firing";
+  const isSeverityChange =
+    status === "firing" && previousSeverity !== null && previousSeverity !== severity;
+  const isResolved = status === "resolved" && previousStatus !== "resolved";
+
+  if (!isNewFiring && !isRefire && !isSeverityChange && !isResolved) {
+    return jsonSafe({
+      route: false,
+      reason: "ignored unchanged alert transition (" + String(previousStatus) + " -> " + status + ")",
+      event,
+      itemId,
+      status,
+    });
+  }
+
+  const links = Array.isArray(p?.links)
+    ? p.links
+        .map((l) => (typeof l === "string" ? l : l?.url ? (l.label ? l.label + ": " + l.url : l.url) : ""))
+        .filter(Boolean)
+    : [];
+  const linksLine = links.length ? "\nLinks: " + links.join(" | ") : "";
+  const idMeta = itemId + (dedupeKey ? ", dedupeKey=" + dedupeKey : "");
+  const header = isResolved
+    ? "[Vector Alert RESOLVED] " + title + " (" + idMeta + ")"
+    : "[Vector Alert " +
+      severity +
+      (isRefire
+        ? " (re-fired from " + previousStatus + ")"
+        : isSeverityChange
+          ? " (severity " + previousSeverity + " -> " + severity + ")"
+          : "") +
+      "] " +
+      title +
+      " (" +
+      idMeta +
+      ")";
+  const detail = isResolved ? note || summary || "Alert resolved in Vector." : summary || note;
+  const guidance = isResolved
+    ? "(Already resolved in Vector — notify owning WS if relevant, or noop; do NOT call record_alert again.)"
+    : "(Already recorded in Vector — route to owning WS per ROUTING.md; do NOT call record_alert again.)";
+  const message = [header, detail, linksLine.trim(), guidance].filter(Boolean).join("\n");
+
+  const fromThread =
+    typeof meta.requesterThread === "string" && meta.requesterThread.trim()
+      ? meta.requesterThread.trim()
+      : typeof meta.fromThread === "string" && meta.fromThread.trim()
+        ? meta.fromThread.trim()
+        : undefined;
+  const fromEnvironment =
+    typeof meta.requesterEnvironment === "string" && meta.requesterEnvironment.trim()
+      ? meta.requesterEnvironment.trim()
+      : typeof meta.fromEnvironment === "string" && meta.fromEnvironment.trim()
+        ? meta.fromEnvironment.trim()
+        : undefined;
+  const incoming = {
+    from: source,
+    ...(fromThread ? { fromThread } : {}),
+    ...(fromEnvironment ? { fromEnvironment } : {}),
+    message,
+  };
+  const cursorTag =
+    body.cursor !== undefined && body.cursor !== null
+      ? "c" + String(body.cursor)
+      : String(p?.updatedAt || fallbackKey).replace(/[^A-Za-z0-9._-]/g, "_");
+  const key = ("vector-alert-" + itemId + "-" + status + "-" + cursorTag).slice(0, 120);
+
+  return jsonSafe({
+    route: true,
+    event: event || "alert.updated",
+    itemId,
+    status,
+    severity,
+    key,
+    incoming,
   });
 }
 

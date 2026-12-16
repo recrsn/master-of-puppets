@@ -60,11 +60,22 @@ in [scouts.md](../master-of-puppets/references/scouts.md).
 5. **Inbound `deployment_watch` briefs:** when the coordinator sends a
    `deployment_watch` brief, add the release/PR to your watch list (in thread
    context or `memory.ts`) and monitor it on your normal cadence.
-6. **Send at most one message per tick** via:
+6. **Report via Vector MCP (preferred when configured) or `coord.py send`:**
+   - **When Vector MCP is available:** call `record_alert` directly with a
+     stable incident/monitor slug `dedupeKey` (never embed run IDs or random
+     suffixes), `state: "firing"` on detection, and `state: "resolved"` on
+     recovery (plus `severity`, `title`, `summary`, `source: "<your-scout-name>"`,
+     `links`, `bodyMd`). Vector deduplicates repeat fires automatically and
+     routes new alerts, severity changes, re-fires, and recoveries into the
+     coordinator workflow via its `alert.updated` webhook. Use `record_update`
+     for non-alert milestones.
+   - **Fallback / non-alert messages (`GAP` when Vector is unreachable,
+     `TASK REQUEST`, or hosts without Vector):** send at most one message per
+     tick via:
 
-   ```sh
-   python3 -I ~/.t3/workflows/mop/coord.py send --from <your-scout-name> "<message>"
-   ```
+     ```sh
+     python3 -I ~/.t3/workflows/mop/coord.py send --from <your-scout-name> "<message>"
+     ```
 
    Never send informational all-clear ticks, never wake Governance, and never
    message member puppets directly.

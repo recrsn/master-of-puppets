@@ -43,11 +43,19 @@ Prefer the lowest-overhead mechanism supported by the caller's host:
    `coordinator.ts` registers `mop-<space>-vector-webhook` with
    `triggers: [webhook("vector")]` and `payload: WebhookRequest`. Run
    `t3 workflow hooks` to get its secret hook path, prepend your T3 server
-   origin, and subscribe Vector's `decision.resolved` event (`events/subscribe`,
-   `deliveryMode: "webhook"`). When `mop-<space>` records a decision, it
-   suspends on `wait("vector-decision", { channel: "vector:" + itemId, timeout: "7 days" })`
-   (zero polling, zero open sockets, survives restarts) and wakes immediately
-   when the webhook calls `signal({ workflow, channel })`.
+   origin, and subscribe Vector's `decision.resolved` and `alert.updated`
+   events (`events/subscribe`, `deliveryMode: "webhook"`):
+   - **`decision.resolved`:** When `mop-<space>` records a decision, it
+     suspends on `wait("vector-decision", { channel: "vector:" + itemId, timeout: "7 days" })`
+     (zero polling, zero open sockets, survives restarts) and wakes immediately
+     when the webhook calls `signal({ workflow, channel })`.
+   - **`alert.updated` (Scout → Vector → Coordinator):** Scouts call
+     `record_alert` directly in Vector with a stable `dedupeKey` and
+     `state: "firing" | "resolved"`. Vector deduplicates repeat fires and emits
+     `alert.updated` on new alerts, status transitions, and severity changes;
+     `mop-<space>-vector-webhook` filters out `acknowledged`/`silenced` and
+     coordinator-origin events and starts `mop-<space>` to route the alert to
+     the owning `WS:` thread per `ROUTING.md`.
 3. **Durable HTTP / MCP Blocking Wait fallback (`waitMode: "poll"`):**
    - **Workflow coordinator (`coordinator.ts`):** When `decide` records a
      decision (`waitSeconds: 0` so the decision turn returns immediately) and
