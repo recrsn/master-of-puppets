@@ -26,25 +26,22 @@ You never write product code, own PRs, duplicate a healthy coordinator's
 roster `STATUS?` / idle-worktree loops, or duplicate the master's user-facing
 approvals ledger.
 
-**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md),
-"Find your host"; run `puppet.py host`), then read only your host's guide.
-Below, `puppet.py` means
-`python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py"`.
+**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md)),
+then read only your host's guide. Standing rules live in
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
+(`rules.ts`).
 
 ## 1. Setup and schedule
 
-1. Run `puppet.py whoami`, `puppet.py roster`, `puppet.py role list` and
-   `puppet.py helper list` to discover local coordinators, any registered
-   `master`, and registered helpers. On hosts with linked machines, check the
-   linked environments list (for example `t3_environment_links`) to discover
-   remote coordinators and workstreams.
-2. Read active fleet, machine and project rules with
-   `puppet.py rules list --role governor [--project-root "$PWD"]`.
-3. Confirm each coordinator has your route registered so sessions can discover
-   you:
-   `coordinator.py role set --role governor --session <your-session-id> [--environment-id <id>] --title "Ops & Governance" --notes "Scheduled fleet health and rebalancing"`.
-   You are registered as a `role`, never enrolled as a puppet, workstream or
-   scout.
+1. Inspect `~/.t3/workflows/mop/ROUTING.md`, `coord.py state`, and
+   `~/.t3/workflows/mop/governance.json` to discover active puppets, helpers,
+   and routes. On hosts with linked machines, check `t3_environment_links` to
+   discover remote workstreams.
+2. Read active fleet and machine rules (`node .../scripts/rules.ts list`, or
+   `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`).
+3. Confirm your thread ID is recorded as `governor` in
+   `~/.t3/workflows/mop/local.json` so the coordinator workflow treats you as
+   audit-only. You are never enrolled as a puppet, workstream, or scout.
 4. Arm **one** recurring governance schedule (hourly by default, e.g.
    `0 * * * *`) using your host's scheduler ("Scheduled turn" in your host
    guide). Update your existing schedule in place rather than creating a new
@@ -173,13 +170,12 @@ Run each pass quietly and systematically:
 
 ## 3. Escalation and reporting
 
-- **With a registered `master`** (`puppet.py role list`): escalate **only**
-  items coordinators missed or cannot self-resolve — local coordinator
-  self-heal/outages, governance breaches, unresolved blockers, or stale
-  user-decision items not yet surfaced to `master`. Leave real-time per-machine
-  PR/deploy approvals, P0/P1 incidents and milestones to the owning coordinator
-  so `master` is not double-notified. Do not forward routine nudges, clean
-  passes or unchanged waits.
+- **With Vector or a registered `master`:** escalate **only** items
+  coordinators missed or cannot self-resolve — workflow outages, governance
+  breaches, unresolved blockers, or stale user-decision items. When Vector MCP
+  is enabled, record decisions/alerts via Vector (`record_decision`,
+  `record_alert`) rather than messaging Master directly. Do not forward routine
+  nudges, clean passes or unchanged waits.
 - **Without a `master`:** report those same high-signal escalations directly to
   the user, using the user's reporting time zone and verbatim thread links.
 - **Clean pass:** when a scheduled pass finds no concrete nudge, directive or

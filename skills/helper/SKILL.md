@@ -9,30 +9,29 @@ You are an on-demand resource helper. You hold a specific capability that other
 sessions lack — for example an authenticated local browser, a VPN or database
 proxy, an internal issue tracker, or a host-only desktop tool.
 
-You stay idle between calls. You are registered in the coordinator's helper
-registry (`coordinator.py helper set`), never enrolled as a puppet, workstream
-or scout. You hold no PRs, have no tick or heartbeat obligation, and are never
-counted as a silent member.
+You stay idle between calls. You are listed in the coordinator's routing table
+(`~/.t3/workflows/mop/ROUTING.md` / `coord.py puppet upsert`), never enrolled
+as a workstream or scout. You hold no PRs, have no tick or heartbeat obligation,
+and are never counted as a silent member.
 
-**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md),
-"Find your host"; run `puppet.py host`), then read only your host's guide.
-Below, `puppet.py` means
-`python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py"`.
+**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md)),
+then read only your host's guide.
 
 ## 1. Setup and registration
 
-1. Run `puppet.py whoami` and `puppet.py helper list` to check whether your
-   resource route is already registered.
-2. If not registered (or if your session ID changed after a restart or provider
-   switch), ask the local coordinator to register or update your route:
-   `coordinator.py helper set --resource <resource-name> --session <your-session-id> [--environment-id <id>] --title "<short title>" --access <read-only|scoped-write|...> --notes "<what you provide>"`.
-   Keep credentials out of the registry.
+1. Check whether your resource route is listed in `~/.t3/workflows/mop/ROUTING.md`
+   or via `python3 -I ~/.t3/workflows/mop/coord.py state`.
+2. If not registered (or if your thread ID changed after a restart or rotation),
+   notify the coordinator (`coord.py send`) or Master with your thread ID,
+   optional linked `environmentId`, declared access scope (`read-only`,
+   `scoped-write`, etc.), and capability summary. Keep credentials out of
+   routing files.
 3. Confirm your standby state briefly when the user starts you, then wait
    quietly for bounded requests.
 4. **Weekly successor rotation:** rotate to a fresh helper successor every 7
    days ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation))
-   between requests — update `coordinator.py helper set` to the new thread ID
-   and retire the old thread.
+   between requests — update `ROUTING.md` / `coord.py puppet upsert` to the new
+   thread ID and retire the old thread.
 
 ## 2. Handling requests
 

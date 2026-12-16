@@ -1,0 +1,76 @@
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import {
+  appendNote,
+  deleteNote,
+  getNote,
+  listNotes,
+  setNote,
+} from "../scripts/memory.ts";
+import { addRule, listRules, retireRule, validateRules } from "../scripts/rules.ts";
+
+test("memory.ts reads, writes, appends, lists, and deletes notes with key validation", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mop-mem-"));
+  try {
+    assert.deepEqual(listNotes(dir), []);
+    assert.equal(getNote("checkpoint", dir), null);
+
+    setNote("checkpoint", "line 1", dir);
+    appendNote("checkpoint", "line 2", dir);
+    assert.equal(getNote("checkpoint", dir), "line 1\nline 2\n");
+    assert.deepEqual(listNotes(dir), ["checkpoint"]);
+
+    assert.throws(() => setNote("../escape", "bad", dir), /Invalid memory key/);
+    assert.equal(deleteNote("checkpoint", dir), true);
+    assert.equal(deleteNote("checkpoint", dir), false);
+    assert.deepEqual(listNotes(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rules.ts adds, lists, retires, and validates fleet and machine Markdown rulebooks", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mop-rules-"));
+  try {
+    addRule(
+      {
+        scope: "fleet",
+        id: "r-trace-root-cause",
+        title: "Always trace failure root cause",
+        body: "Trace upstream logs before closing or escalating an alert.",
+        by: "user",
+      },
+      dir,
+    );
+    addRule(
+      {
+        scope: "machine",
+        id: "r-local-ci",
+        title: "Run unit tests locally",
+        body: "Run focused tests before pushing.",
+      },
+      dir,
+    );
+
+    assert.deepEqual(validateRules(dir), []);
+    assert.equal(listRules("all", { stateDir: dir }).length, 2);
+    assert.throws(
+      () =>
+        addRule(
+          { scope: "fleet", id: "r-trace-root-cause", title: "Dup", body: "Dup" },
+          dir,
+        ),
+      /Rule already exists/,
+    );
+
+    assert.equal(retireRule("fleet", "r-trace-root-cause", dir), true);
+    assert.equal(listRules("fleet", { stateDir: dir }).length, 0);
+    assert.equal(listRules("fleet", { stateDir: dir, includeRetired: true }).length, 1);
+    assert.deepEqual(validateRules(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

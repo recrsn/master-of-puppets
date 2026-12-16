@@ -30,59 +30,26 @@ write product code.
 
 | File | What it does |
 | --- | --- |
-| `../master-of-puppets/scripts/coordinator.py` | Coordinator commands: roster and members, streams, Markdown rulebooks, role and helper routes, messaging, shared-record reads, watchers, config and install. Run with `python3 -I`; the docstring lists every command. |
-| `../master-of-puppets/scripts/puppet.py` | Member commands: roster, whoami, `host`, `route`, `tell`, `rules list\|rev\|validate`, `role list`, `helper list`, the shared-record reads (`inbox`, `ledger`, `events`, `who`), and for a scout, `scout tick\|alert\|resolve\|paused\|show` on its own watch state. Members run only this file. |
-| `../master-of-puppets/scripts/moplib.py` | State code that the server runs, and the client code that both CLIs use. |
-| `../master-of-puppets/scripts/server.py` | Headless single-writer state daemon and PR poller on localhost (default port 4720). It runs every `coordinator.py` and `puppet.py` command under one lock and exits with "already serving" when one already runs. |
+| `../master-of-puppets/references/hosts/t3-workflows/coordinator.ts` | Stateless decision-model T3 workflow coordinator (`mop-<space>`, `mop-<space>-state`, `mop-<space>-vector-webhook`, `mop-<space>-intake`). |
+| `../master-of-puppets/references/hosts/t3-workflows/mop/core.ts` | Pure TypeScript routing, config, rulebook compaction, and Vector formatting helpers. |
+| `../master-of-puppets/references/hosts/t3-workflows/mop/coord.py` | Thin CLI (`send`, `puppet`, `rule`, `state`, `log`, `outbox`) supporting local workflow starts or remote `intakeUrl` submission. |
+| `../master-of-puppets/scripts/rules.ts` | Manage active and retired Markdown standing rules in `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`. |
+| `../master-of-puppets/scripts/memory.ts` | Manage durable Markdown notes and checkpoints in `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/`. |
+| `../master-of-puppets/scripts/install.py` & `verify_install.py` | Install/sync skills (or use `npx skills`), migrate legacy `~/.local/state/machine-leases` → `~/.local/state/master-of-puppets`, deploy `~/.t3/workflows/`, and verify installed commits. |
 
-For read-only checks, use `coordinator.py roster` for members and
-`coordinator.py status --brief` for coordinators, roles and helpers.
+State lives in `$MOP_STATE_DIR` (default `~/.local/state/master-of-puppets`).
+There is no background state daemon, no port `4720`, and no machine-lease lock
+subsystem.
 
-The headless helper server is the one reader and writer of the state dir.
-`coordinator.py` and `puppet.py` are clients: each sends its arguments to the
-server, which runs the command and streams the output back (SSE), and exits
-with the command's code. A client starts the server when none answers. `watch`
-runs again on its own after a server restart, from where it stopped; any other
-command whose stream breaks exits 75 (check before you run it again).
-
-The live copies of `coordinator.py`, `puppet.py` and `moplib.py` are in
-`$MACHINE_LEASE_DIR` (default `~/.local/state/machine-leases`); every session
-uses them. Below, `coordinator.py` means
-`python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/coordinator.py"`.
-`python3 -I <skill>/scripts/coordinator.py install` (run from the skill copy)
-copies the three files, replacing copies that differ, records the skill copy
-and restarts the server from it. Leases, queues and records stay as they are,
-and open watchers reconnect, so an install shows no diff
-first: read `git log` in the skill copy before you install. `register` and
-each `round` print a warning when the live copies differ from the server's
-skill copy. Then tell the user and do not install:
-the skill copy may be work in progress, and an install replaces the live
-helpers. Install only when the user says so. When an update changes role
-instructions, read the changed sections before your next affected decision.
-Point affected active members to their changed sections in the next task
-message; parked sessions can read them when they resume.
-
-Your identity comes from your session. The server finds the calling
-coordinator from `$CLAUDE_CODE_SESSION_ID` (Claude) or `$CODEX_THREAD_ID`
-(Codex), so no command takes your own name. Your host guide says what to do
-when the variable is missing.
-
-**Find your host first.** The app that runs you (T3 Code, Claude Desktop,
-the Claude Code CLI, Codex Desktop or the Codex CLI) decides your tools to
-send, list sessions, schedule turns and start sessions; the provider does not.
-Follow [../master-of-puppets/references/hosts/README.md](../master-of-puppets/references/hosts/README.md) ("Find your
-host"), then read only your host's guide. Tool names in this skill come from
-that guide; never assume `SendMessage` or any other host's tool.
-
-Read `../master-of-puppets/references/setup.md` on the first run in a project,
-`../master-of-puppets/references/protocol.md` before you message anyone, `../master-of-puppets/references/rules.md` for
-conduct and PR rules, `../master-of-puppets/references/handoff.md` before you send or take a handoff, and
-`../master-of-puppets/references/scouts.md` before you enroll a scout or act on its ALERT.
-Read these only when your setup uses them: `../master-of-puppets/references/multi-coordinator.md`
-when more than one coordinator runs on the machine,
-[Remote coordinators](../master-of-puppets/references/remote-coordinators.md) when another machine owns related work, `../master-of-puppets/references/coderabbit.md`
-for CodeRabbit code review, and `../master-of-puppets/references/coderabbit-cloud.md` before you
-suggest, start or track a CodeRabbit cloud task.
+**Find your host first.** Follow
+[../master-of-puppets/references/hosts/README.md](../master-of-puppets/references/hosts/README.md),
+then read only your host's guide. Read
+`../master-of-puppets/references/protocol.md`,
+`../master-of-puppets/references/rules.md`,
+`../master-of-puppets/references/handoff.md`, and
+`../master-of-puppets/references/scouts.md` as needed. Read optional references
+only when your setup uses them (`vector.md`, `coderabbit.md`,
+`coderabbit-cloud.md`, `remote-coordinators.md`).
 
 ## Before you start
 
@@ -704,55 +671,27 @@ handoffs and `WORK REQUEST`, see `../master-of-puppets/references/multi-coordina
 
 ## Memory and Markdown Rulebooks
 
-The skill keeps standing rules in human-editable categorized Markdown rulebooks
-under `$MACHINE_LEASE_DIR/rules/` (never in a repository and apart from any
-agent's private memory): `rules/fleet.md` (cross-machine standing user
-directives synced across peers), `rules/machine.md` (host-local operational
-rules, never overwritten by peer sync), `rules/projects/<key>.md` (per-repo
-rules shared across worktrees and synced across peers), and
-`rules/archive/<scope>.md` (retired and superseded rules kept for audit and
-tombstone sync). Legacy `memory/*.json` files can be converted once with
-`coordinator.py rules migrate [--project-root <path>]`.
+The skill keeps standing rules in human-editable Markdown rulebooks under
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/` (never in a
+repository and apart from any agent's private memory): `rules/fleet.md`
+(cross-machine standing user directives) and `rules/machine.md` (host-local
+operational rules). Manage them with `node .../scripts/rules.ts`:
 
-- **Persist before broadcast:** When the user states a standing rule (directly,
-  or relayed via `master` / `USER SYNC`), record it first with a stable slug ID:
-  `coordinator.py rules add --scope fleet|machine|project --id r-<slug> --title "..." --category "..." --applies all|coordinator,puppet --body "..." [--project-root <path>] [--reason "<user words>"]`,
+- **Persist before broadcast:** When the user states a standing rule, record it
+  first with a stable slug ID:
+  `node .../scripts/rules.ts add --scope fleet|machine --id r-<slug> --title "..." --body "..." [--applies all] [--by user]`,
   and include `[Rule <id>]` in any follow-up broadcast so standing directives
   never live only in chat context.
-- Update in place: `coordinator.py rules update --scope ... --id <id> [--title ...] [--category ...] [--body ...] [--applies ...] [--reason "..."]`.
-- Supersede cleanly (archives old rule as `superseded-by:<new>`):
-  `coordinator.py rules supersede --scope ... --old <old-id> --new <new-id> --title "..." --body "..." [--reason "..."]`.
-- Retire cleanly (archives as `retired`, propagating tombstone on peer sync):
-  `coordinator.py rules retire --scope ... --id <id> --reason "..." [--project-root <path>]`.
-- Sync cross-machine peers: `coordinator.py rules export [--scope fleet|project|all] [--project-root <path>]`
-  and `coordinator.py rules import [--file JSON] [--project-root <path>]`.
+- List / validate / retire: `rules.ts list`, `rules.ts validate`,
+  `rules.ts retire --scope fleet|machine --id <id>`.
+- Durable cross-session notes and checkpoints live in
+  `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/` and are
+  managed with `node .../scripts/memory.ts <list|get|set|append|delete>`.
 - A rule that should hold in every project is a change to the skill itself,
   not a rulebook entry.
-- Machine and project config (`serverPort`, `baseBranch`, `mergeMethod`) is set
-  with `coordinator.py config set-machine|set-project --reason "<the user's words>"`
-  (`../master-of-puppets/references/setup.md`).
-- A change `by user` is the user's own decision, and it is already approved.
-  Approve it automatically:
-  - Apply it from your next step. Do not ask the user to confirm it and do not
-    add a decision about it.
-  - Do not revert it or change it again unless the user asks. If your
-    observations contradict the value, `note` what you saw and keep the value.
-  - Do not relay it to your members; they get the same message. A direction
-    you already gave that the change contradicts ends now: send the member
-    the new direction.
-  - Do not `note` the change itself; the command already wrote the ledger line.
-- Lessons (what went wrong, why, and what to do next time) go into your own
-  agent memory: Claude's memory directory, or Codex's memory. Not into the
-  skill and not into `coordinator.py memory`. Turn a lesson into a rule only when
-  the user asks.
-- **Workflow and protocol extensions** (multi-step custom workflows, custom
-  `<KIND> REQUEST` subtypes such as deploy or review requests, and
-  setup-specific procedures) live in markdown state files under
-  `$MACHINE_LEASE_DIR/workflows/`: `machine.md` (machine-wide) and
-  `<project-key>.md` (per project, shared by every worktree of the repo).
-  `coordinator.py welcome` and `join` include any present workflow file paths
-  in WELCOME automatically. Keep setup-specific workflows there, never in the
-  skill text (`../master-of-puppets/references/protocol.md`, "Protocol extensions").
+- **Workflow and protocol extensions** live in markdown state files under
+  `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/workflows/`. Keep
+  setup-specific workflows there, never in the skill text.
 
 ## Scripts for your setup
 

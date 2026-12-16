@@ -1,21 +1,25 @@
+#!/usr/bin/env python3
 """Verify an installation from a Git checkout against the requested full commit SHA."""
 import argparse
 import json
 import os
 from pathlib import Path
-import re
 import subprocess
 import sys
-from urllib.request import urlopen
 
 SCRIPTS = Path(__file__).resolve().parent
-sys.path.insert(0, str(SCRIPTS))
-import moplib
+
+
+def state_dir():
+    explicit = os.environ.get("MOP_STATE_DIR")
+    if explicit:
+        return Path(os.path.expanduser(explicit))
+    return Path.home() / ".local" / "state" / "master-of-puppets"
 
 
 def verify(commit, skills_roots):
     def git(*args):
-        return subprocess.check_output(["git", "-C", SCRIPTS, *args])
+        return subprocess.check_output(["git", "-C", str(SCRIPTS), *args])
 
     if isinstance(skills_roots, (str, Path)):
         skills_roots = [Path(skills_roots)]
@@ -26,7 +30,8 @@ def verify(commit, skills_roots):
 
     if git("rev-parse", "HEAD").decode().strip() != commit:
         raise ValueError("checkout HEAD differs from the requested SHA")
-    installed = json.loads(Path(moplib.SOURCE).read_text())["commit"]
+    source_path = state_dir() / "source.json"
+    installed = json.loads(source_path.read_text())["commit"]
     if installed != commit:
         raise ValueError(f"installed commit {installed} differs from {commit}")
 
@@ -39,16 +44,8 @@ def verify(commit, skills_roots):
             path = skills_root / name
             if path.read_bytes() != expected:
                 raise ValueError(f"installed skill file differs: {path}")
-    for name in moplib.FILES:
-        path = Path(moplib.DIR, name)
-        if path.read_bytes() != git("show", f"{commit}:skills/master-of-puppets/scripts/{name}"):
-            raise ValueError(f"live helper differs: {path}")
-    with urlopen(moplib.server_url("/health"), timeout=5) as response:
-        health = response.read().decode().strip()
-        if response.status != 200 or not re.fullmatch(r"ok [0-9]+", health):
-            raise ValueError(f"unexpected health response: HTTP {response.status} {health!r}")
     roots_note = f" across {len(skills_roots)} roots" if len(skills_roots) > 1 else ""
-    print(f"Verified {installed}, {len(files)} skill files{roots_note}, {len(moplib.FILES)} live helpers, HTTP 200 {health}")
+    print(f"Verified {installed}, {len(files)} skill files{roots_note}")
 
 
 if __name__ == "__main__":

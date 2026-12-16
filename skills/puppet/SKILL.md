@@ -8,12 +8,11 @@ description: Join a master-of-puppets coordinator as a member ("puppet") and wor
 If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
 If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md).
 
-You are a member of a coordinator session. The coordinator owns the stack,
-the roster, the streams and the ledger. You do the task: code, tests, commits,
-pushes, PR fixes. You never write the roster, ledger or shared inbox directly;
-you send messages, and the coordinator records them. The only state you write
-directly is through `puppet.py tell` (an inbox fallback when no app route
-works) and your handoff note (section 8).
+You are a member of a coordinator fleet. The coordinator workflow owns routing,
+verification, and standing-rule enforcement. You do the task: code, tests,
+commits, pushes, PR fixes. You send updates and requests through
+`python3 -I ~/.t3/workflows/mop/coord.py send` (and optional handoff notes via
+`node .../scripts/memory.ts`).
 
 **Delegate independent parts of your assignment to subagents** (section 6).
 You own the combined result and report it to the coordinator.
@@ -32,51 +31,30 @@ tallies and recaps for an older head, an already-resolved thread, or another
 passing check while a PR still waits for review. Answer a direct human
 question in this thread even when the answer is “still waiting.”
 
-**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md),
-"Find your host"; run `puppet.py host`), then read only your host's guide.
-In T3 Code, send to your known coordinator thread with `mode: "auto"`. If the
-ID is missing or T3 rejects the route, refresh with `puppet.py route`, then send
-once with `auto`. Follow the host guide for inbox fallback and the
-permission-denial stop. Use the verified destination and
-failure handling in [Protocol routes](../master-of-puppets/references/protocol.md#routes)
-for JOIN and all later messages. To recover a message from your coordinator,
-read `puppet.py inbox --from <coordinator> --to <member>`. Use only member routes. Direct writes to
-the shared inbox, including through helper modules, bypass member identity.
-
-Below, `puppet.py` means `python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py"`.
-If the sandbox restricts access to the helper server, use the host’s authorized
-per-command route for calls that need it. Explicit
-`--help` and `-h` use the local parser. In a shell, define it as a function, not a variable (zsh does not split a
-variable into words): `puppet() { python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py" "$@"; }`.
-If the file does not exist, no coordinator
-runs on this machine: tell the user, and suggest `/coordinator` (or
-`/master-of-puppets`) in the session that should coordinate.
+**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md)),
+then read only your host's guide.
+On T3 workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), send reports,
+blockers, PR verification requests, and task requests via
+`python3 -I ~/.t3/workflows/mop/coord.py send "<message>"` (pass `--pr-url` for
+PR verification). Standing rules live in
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
+(`node .../scripts/rules.ts list`).
 
 ## 1. Find your coordinator
 
-When a task needs a capability you lack, run `puppet.py helper list`
-before asking a scout or the user (`../helper/SKILL.md`). Send the specific request directly
-to the mapped thread in the listed environment. Respect its access scope:
-a read-only helper can retrieve information, and interactive authentication
-requires user authorization. If the route is unavailable or its scope does
-not cover the action, tell the coordinator what is missing. Keep ownership
-of the task, its PRs and any leases; the helper returns to idle after the call.
-You can also check registered fleet-level `master` and `governor` routes with
-`puppet.py role list`.
+When a task needs a capability you lack, check `~/.t3/workflows/mop/ROUTING.md`
+or `coord.py state` for a registered helper (`../helper/SKILL.md`) before asking
+a scout or the user. Send the specific request directly to the mapped helper
+thread in the listed environment. Respect its access scope: a read-only helper
+can retrieve information, and interactive authentication requires user
+authorization. If the route is unavailable or its scope does not cover the
+action, tell the coordinator what is missing. Keep ownership of the task and its
+PRs; the helper returns to idle after the call.
 
-- Your prompt starts with `MASTER-OF-PUPPETS ENROLLED — <coord> ...`: that
-  coordinator. When the line names you as member `<name>`, use that name.
-  Do not ask. Enrollment is mandatory: join before you do any other work,
-  and do not skip it or ask whether to join.
-- Otherwise run `puppet.py roster` and join the live coordinator (a
-  coordinator is live while its heartbeat is newer than 40 minutes). When none
-  is live, ask the user. When more than one coordinator runs, pick the one
-  whose `prs` or `focus` covers your task, or ask the user when none or
-  several fit.
-- Your name: the one from the enrollment line, else your session title as a
-  short slug. Your session id: your host guide.
-- After you join, a coordinator that looks stale (not live) is not a reason to
-  JOIN another one. Ask the user.
+- Your prompt starts with `MASTER-OF-PUPPETS ENROLLED — <coord> ...`: use that
+  name and report to the coordinator workflow via `coord.py send`.
+- Otherwise, use your thread title as a short slug and check
+  `~/.t3/workflows/mop/ROUTING.md` / `coord.py state` to confirm registration.
 
 ## 2. Join
 
@@ -114,21 +92,13 @@ changes (a `/clear`, a new thread, or a move from Claude to Codex or back),
 send JOIN again from the new session and stop the old one (`protocol.md`,
 "Routes").
 
-**After a context handoff, a summary or a provider switch, run `puppet.py whoami` first,** before any other work. Count as a switch any sign that your provider or model changed: a "provider context handoff" message, a model name you did not start with, or a coordinator that asks you to run it. In T3 Code a provider switch keeps the thread, and that command moves your roster entry to the new session (hosts/t3-code.md, "Provider switch in a thread"). The handoff text may not say that you are a member: trust `whoami`, not the summary. Its note that the helpers are older than the skill copy is for your coordinator: do not report it. Send JOIN again only when it says you are not in the roster.
-
-Wait for WELCOME: after you send JOIN, end your turn; WELCOME arrives as a message. Do not poll for it with `sleep` or thread reads. WELCOME tells you whether leases are on and gives the rules,
-including the project rules from the coordinator's memory and any machine or
-project workflow instruction files (`$MACHINE_LEASE_DIR/workflows/`). Read any
-workflow files named in WELCOME before you work; they can add workflow steps
-and custom `<KIND> REQUEST` subtypes (`protocol.md`, "Protocol extensions"). If
-`puppet.py host` reported `unknown`, run `puppet.py host --set <host>` now that
-you are in the roster. You can read active fleet, machine and project rules
-yourself with `puppet.py rules list --role puppet --project-root "$PWD"`; only the coordinator writes them. `puppet.py
-whoami` reports `rulesRev` — if it changed after compaction or a handoff,
-re-read `puppet.py rules list --role puppet --project-root "$PWD"`. If the user
-tells you a new project rule, send it as `USER SYNC` so the coordinator records
-it. Begin work covered by your assignment. Follow explicit PAUSE instructions
-and the agreed merge order for dependent PRs.
+Read active fleet and machine standing rules in
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
+(`node .../scripts/rules.ts list`) and any workflow instruction files under
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/workflows/`. If the user
+tells you a new project rule, report it via `coord.py send` (or persist it with
+`rules.ts add` if authorized). Begin work covered by your assignment. Follow
+explicit PAUSE instructions and the agreed merge order for dependent PRs.
 
 The user can also change rules on the dashboard. You then get a `MEMORY ...`
 message that names `by user`. Machine-wide config changes go to the

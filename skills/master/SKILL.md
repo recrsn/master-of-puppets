@@ -18,39 +18,31 @@ user requests.
 
 You never write product code, own PRs or run routine hourly maintenance loops.
 
-**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md),
-"Find your host"; run `puppet.py host`), then read only your host's guide.
-Below, `puppet.py` means
-`python3 -I "${MACHINE_LEASE_DIR:-$HOME/.local/state/machine-leases}/puppet.py"`.
+**Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md)),
+then read only your host's guide. Standing rules live in
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
+(manage via `node .../scripts/rules.ts`).
 
 ## 1. Setup and discovery
 
-1. Determine whether the host uses the workflow coordinator or a coordinator session.
-   On workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), you maintain
+1. On workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), you maintain
    `~/.t3/workflows/mop/ROUTING.md` (read live on every coordinator run) and use
-   `~/.t3/workflows/mop/coord.py` (`send`, `puppet`, `rule`, `state`). Skip
-   coordinator-session discovery, registration and legacy coordinator messages.
-   Never wake a retired coordinator or the governor for routing. On session
-   hosts, use `puppet.py whoami`, `puppet.py roster` and `puppet.py role list`.
-   Discover registered helpers separately with `puppet.py helper list`.
-2. Read the active fleet, machine and project rules with
-   `puppet.py rules list --role master [--project-root "$PWD"]`. Follow every hard approval gate and reporting rule
-   recorded there. When the user issues a new standing directive, persist it
-   first via the owning coordinator's Markdown rulebook (`coordinator.py rules
-   add|supersede|retire` in `rules/fleet.md`, `rules/machine.md`, or
-   `rules/projects/<key>.md`) and include `[Rule <id>]` in any broadcast so
-   standing rules never live only in chat context.
-3. On session hosts only, confirm each coordinator has your route registered so escalations reach you:
-   `coordinator.py role set --role master --session <your-session-id> [--environment-id <id>] --title "Updates & Decisions" --notes "User-facing approvals and digests"`.
-   You are registered as a `role`, never enrolled as a puppet, workstream or
-   scout.
-4. After a handoff, reconcile open request IDs and pending approvals with
-   their durable status and current owner evidence before reporting.
-5. **Weekly successor rotation:** hand off to a fresh `master` successor every
+   `~/.t3/workflows/mop/coord.py` (`send`, `puppet`, `rule`, `state`). Never
+   wake a retired coordinator or the governor for routine routing.
+2. Read the active fleet and machine rules (`node .../scripts/rules.ts list`,
+   or read `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`).
+   Follow every hard approval gate and reporting rule recorded there. When the
+   user issues a new standing directive, persist it first in `rules/fleet.md` or
+   `rules/machine.md` (`rules.ts add`) and include `[Rule <id>]` in any
+   broadcast so standing rules never live only in chat context.
+3. After a handoff, reconcile open request IDs and pending approvals with
+   their durable status (Vector or handoff note) and current owner evidence
+   before reporting.
+4. **Weekly successor rotation:** hand off to a fresh `master` successor every
    7 days ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation))
-   at a clean boundary — write the pending-approvals ledger to the handoff
-   note, update `local.json` / `governance.json` / `role set` routes across
-   hosts, notify peers of the new thread ID, and retire the old thread.
+   at a clean boundary — write the pending-approvals ledger to a handoff note
+   (`memory.ts`), update `local.json` / `governance.json` routes across hosts,
+   notify peers of the new thread ID, and retire the old thread.
 
 ## 2. Pending User Approvals and decision routing
 
@@ -146,9 +138,10 @@ user-decision items a coordinator missed).
 - **Session hosts.** Send domain work to the owning coordinator. If the user
   names a standing workstream, keep that coordinator informed.
 - **Bounded lookups needing a host-only capability:** check
-  `puppet.py helper list` and send the specific request to the registered
-  helper, respecting its access scope (`../helper/SKILL.md`). Never ask a
-  read-only helper to perform an unauthorized write.
+  `~/.t3/workflows/mop/ROUTING.md` / `coord.py state` and send the specific
+  request to the registered helper, respecting its access scope
+  (`../helper/SKILL.md`). Never ask a read-only helper to perform an
+  unauthorized write.
 - **Fleet maintenance:** leave hourly stall checks, worktree syncs, PR-watch
   audits and workload rebalancing to the governor (`../governor/SKILL.md`) and
   coordinators (`../coordinator/SKILL.md`). If the user asks for a fleet-wide

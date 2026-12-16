@@ -1,206 +1,81 @@
-"""install refuses a skill copy whose commit is older than the installed one.
-Run: python3 -I skills/master-of-puppets/tests/test_install.py
-Each test runs in its own empty MACHINE_LEASE_DIR and a throwaway git repository."""
-import argparse
-import importlib
-import io
-import contextlib
+import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
-from unittest import mock
-import warnings
 
-SCRIPTS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "scripts")
+SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
+sys.path.insert(0, str(SCRIPTS))
+import install as mop_install  # noqa: E402
+import verify_install  # noqa: E402
 
 
-class Rollback(unittest.TestCase):
+class TestInstall(unittest.TestCase):
     def setUp(self):
-        warnings.simplefilter("ignore", ResourceWarning)
         self.tmp = tempfile.TemporaryDirectory()
-        os.environ["MACHINE_LEASE_DIR"] = os.path.join(self.tmp.name, "state")
-        os.makedirs(os.environ["MACHINE_LEASE_DIR"])
-        sys.path.insert(0, SCRIPTS)
-        for name in ("moplib", "coordinator"):
-            sys.modules.pop(name, None)
-        self.m = importlib.import_module("moplib")
-        self.c = importlib.import_module("coordinator")
-        self.repo = os.path.join(self.tmp.name, "repo")
-        os.makedirs(self.repo)
-        self.git("init", "-q")
-        self.old = self.commit("one")
-        self.new = self.commit("two")
+        self.home = Path(self.tmp.name)
+        self.old_env = os.environ.pop("MOP_STATE_DIR", None)
 
     def tearDown(self):
-        sys.path.remove(SCRIPTS)
+        if self.old_env is not None:
+            os.environ["MOP_STATE_DIR"] = self.old_env
+        else:
+            os.environ.pop("MOP_STATE_DIR", None)
         self.tmp.cleanup()
 
-    def git(self, *argv):
-        return subprocess.run(["git", "-C", self.repo, "-c", "user.name=t", "-c", "user.email=t@t", *argv],
-                              capture_output=True, text=True, check=True).stdout.strip()
+    def test_migrates_legacy_machine_leases_dir_and_removes_legacy_helpers(self):
+        legacy = self.home / ".local" / "state" / "machine-leases"
+        (legacy / "rules").mkdir(parents=True)
+        (legacy / "rules" / "fleet.md").write_text("# Fleet Rules\n")
+        for helper in ("moplib.py", "coordinator.py", "puppet.py", "server.py"):
+            (legacy / helper).write_text("# legacy\n")
 
-    def commit(self, text):
-        with open(os.path.join(self.repo, "f"), "w") as f:
-            f.write(text)
-        self.git("add", "f")
-        self.git("commit", "-q", "-m", text)
-        return self.git("rev-parse", "HEAD")
+        state_dir = mop_install.run_install(home=self.home, sync_skills=False, workflows=False)
+        self.assertEqual(state_dir, self.home / ".local" / "state" / "master-of-puppets")
+        self.assertFalse(legacy.exists())
+        self.assertTrue((state_dir / "rules" / "fleet.md").is_file())
+        for helper in ("moplib.py", "coordinator.py", "puppet.py", "server.py"):
+            self.assertFalse((state_dir / helper).exists())
+        src = json.loads((state_dir / "source.json").read_text())
+        self.assertEqual(src["commit"], mop_install.git_head(SCRIPTS))
 
-    def installed(self, commit):
-        self.m.write_json(self.m.SOURCE, {"path": "/elsewhere", "commit": commit})
+    def test_syncs_skill_roots_and_deploys_workflows_without_overwriting_local_json(self):
+        (self.home / ".gemini" / "config").mkdir(parents=True)
+        (self.home / ".agents" / "skills" / "master-of-puppets").mkdir(parents=True)
+        claude = self.home / ".claude" / "skills"
+        claude.mkdir(parents=True)
+        os.symlink(self.home / ".agents" / "skills" / "master-of-puppets", claude / "master-of-puppets")
 
-    def test_older_copy_is_a_rollback(self):
-        self.installed(self.new)
-        self.git("checkout", "-q", "--detach", self.old)
-        self.assertIn("older than the installed", self.c.rollback(self.repo))
+        wf_mop = self.home / ".t3" / "workflows" / "mop"
+        wf_mop.mkdir(parents=True)
+        (self.home / ".t3" / "workflows" / "coordinator.ts").write_text("// old\n")
+        (wf_mop / "local.json").write_text('{"space":"local"}\n')
 
-    def test_same_or_newer_copy_passes(self):
-        self.installed(self.new)
-        self.assertIsNone(self.c.rollback(self.repo))
-        self.installed(self.old)
-        self.assertIsNone(self.c.rollback(self.repo))
+        state_dir = mop_install.run_install(home=self.home)
+        for root in (self.home / ".agents" / "skills", self.home / ".gemini" / "config" / "skills"):
+            for role in mop_install.skill_roles():
+                self.assertTrue((root / role / "SKILL.md").is_file())
+                self.assertFalse((root / role).is_symlink())
+        for role in mop_install.skill_roles():
+            self.assertTrue((claude / role).is_symlink())
 
-    def test_no_record_or_no_git_passes(self):
-        self.assertIsNone(self.c.rollback(self.repo))
-        self.installed(self.new)
-        self.assertIsNone(self.c.rollback(self.tmp.name))
+        self.assertEqual((wf_mop / "local.json").read_text(), '{"space":"local"}\n')
+        self.assertIn("mop-", (self.home / ".t3" / "workflows" / "coordinator.ts").read_text())
+        self.assertTrue((wf_mop / "core.ts").is_file())
+        self.assertTrue((wf_mop / "coord.py").is_file())
 
-    def test_install_refuses_with_exit_3_and_copies_nothing(self):
-        self.installed(self.new)
-        self.git("checkout", "-q", "--detach", self.old)
-        real = os.path.realpath
-        fake = os.path.join(self.repo, "coordinator.py")
+        # Every synced skill file matches the working tree copy
+        src_skill = (mop_install.SKILLS_SRC / "master-of-puppets" / "SKILL.md").read_bytes()
+        self.assertEqual((self.home / ".agents" / "skills" / "master-of-puppets" / "SKILL.md").read_bytes(), src_skill)
+        self.assertEqual((self.home / ".gemini" / "config" / "skills" / "master-of-puppets" / "SKILL.md").read_bytes(), src_skill)
 
-        def must_not_run(*a, **k):
-            raise AssertionError("install went past the refusal")
-        buf = io.StringIO()
-        with mock.patch.object(self.c.os.path, "realpath", lambda p: fake if p == self.c.__file__ else real(p)), \
-                mock.patch.object(self.c, "install_files", must_not_run), \
-                mock.patch.object(self.c, "restart_server", must_not_run), contextlib.redirect_stdout(buf):
-            code = self.c.install_cmd(argparse.Namespace(allow_rollback=False))
-        self.assertEqual(code, 3)
-        self.assertIn("refused", buf.getvalue())
-        self.assertEqual(self.m.read_json(self.m.SOURCE)["commit"], self.new)
+        # verify_install rejects a wrong commit SHA
+        os.environ["MOP_STATE_DIR"] = str(state_dir)
+        with self.assertRaises(ValueError):
+            verify_install.verify("0" * 40, [self.home / ".agents" / "skills"])
 
-    def test_verifier_rejects_stale_installed_role_text(self):
-        skills = Path(self.repo, "skills")
-        scripts = skills / "master-of-puppets" / "scripts"
-        scripts.mkdir(parents=True)
-        for name in ("moplib.py", "verify_install.py"):
-            shutil.copy(Path(SCRIPTS, name), scripts / name)
-        role = skills / "puppet" / "SKILL.md"
-        role.parent.mkdir()
-        role.write_text("updated instructions")
-        self.git("add", "skills")
-        self.installed(self.commit("with verifier"))
-        installed_root = Path(self.tmp.name, "installed")
-        shutil.copytree(skills, installed_root)
-        stale = installed_root / "puppet" / "SKILL.md"
-        stale.write_text("old instructions")
-
-        result = subprocess.run([sys.executable, "-I", scripts / "verify_install.py",
-                                 self.git("rev-parse", "HEAD"), installed_root],
-                                capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(str(stale), result.stderr)
-
-    def test_verifier_checks_provider_symlink_roots(self):
-        skills = Path(self.repo, "skills")
-        scripts = skills / "master-of-puppets" / "scripts"
-        scripts.mkdir(parents=True)
-        for name in ("moplib.py", "verify_install.py"):
-            shutil.copy(Path(SCRIPTS, name), scripts / name)
-        for role in ("puppet", "coordinator"):
-            role_file = skills / role / "SKILL.md"
-            role_file.parent.mkdir()
-            role_file.write_text(f"{role} instructions")
-        self.git("add", "skills")
-        commit = self.commit("with roles")
-        self.installed(commit)
-
-        canonical = Path(self.tmp.name, "agents-skills")
-        shutil.copytree(skills, canonical)
-        provider_root = Path(self.tmp.name, "provider-skills")
-        provider_root.mkdir()
-        # Only older roles are symlinked; the newly added coordinator role is missing.
-        (provider_root / "master-of-puppets").symlink_to(canonical / "master-of-puppets")
-        (provider_root / "puppet").symlink_to(canonical / "puppet")
-
-        result = subprocess.run([sys.executable, "-I", scripts / "verify_install.py",
-                                 commit, canonical, provider_root],
-                                capture_output=True, text=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn(str(provider_root / "coordinator" / "SKILL.md"), result.stderr)
-
-    def test_sync_skills_dir_replaces_symlinks_with_real_copies(self):
-        skills = Path(self.repo, "skills")
-        for role in ("master-of-puppets", "master"):
-            role_file = skills / role / "SKILL.md"
-            role_file.parent.mkdir(parents=True)
-            role_file.write_text(f"{role} v2")
-        dst = Path(self.tmp.name, "gemini-skills")
-        dst.mkdir()
-        # Start with a symlink (as in local-clone setups) and a stale directory copy.
-        (dst / "master").symlink_to(skills / "master")
-        stale = dst / "master-of-puppets" / "stale.txt"
-        stale.parent.mkdir()
-        stale.write_text("old")
-
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            self.c.sync_skills_dir(str(skills), str(dst))
-
-        self.assertFalse((dst / "master").is_symlink())
-        self.assertEqual((dst / "master" / "SKILL.md").read_text(), "master v2")
-        self.assertFalse(stale.exists())
-        self.assertEqual((dst / "master-of-puppets" / "SKILL.md").read_text(), "master-of-puppets v2")
-
-    def test_discover_provider_skill_roots_handles_provider_quirks(self):
-        skills = Path(self.repo, "skills")
-        for role in ("master-of-puppets", "master", "coordinator"):
-            role_file = skills / role / "SKILL.md"
-            role_file.parent.mkdir(parents=True)
-            role_file.write_text(f"{role} instructions")
-        fake_home = Path(self.tmp.name, "home")
-        agents = fake_home / ".agents" / "skills"
-        claude = fake_home / ".claude" / "skills"
-        gemini_cfg = fake_home / ".gemini" / "config"
-        t3_agy_shared = fake_home / ".t3" / "userdata" / "providers" / "antigravity" / "p1" / "config"
-        t3_agy_own = fake_home / ".t3" / "userdata" / "providers" / "antigravity" / "p2" / "config" / "skills"
-        for d in (agents, claude, gemini_cfg, t3_agy_shared, t3_agy_own):
-            d.mkdir(parents=True)
-        # ~/.agents/skills has symlinks to the clone; ~/.claude/skills has relative symlinks to ~/.agents/skills
-        (agents / "master-of-puppets").symlink_to(skills / "master-of-puppets")
-        (claude / "master-of-puppets").symlink_to(Path("..", "..", ".agents", "skills", "master-of-puppets"))
-        # p1 symlinks to ~/.gemini/config/skills (deduplicated); p2 has its own directory
-        (gemini_cfg / "skills").mkdir()
-        (t3_agy_shared / "skills").symlink_to(gemini_cfg / "skills")
-
-        discovered = self.c.discover_provider_skill_roots(str(skills), home=str(fake_home))
-        by_path = {path: (mode, link_base) for path, mode, link_base in discovered}
-        self.assertEqual(by_path[str(agents)], ("symlink", (str(skills), False)))
-        self.assertEqual(by_path[str(claude)], ("symlink", (str(agents), True)))
-        self.assertEqual(by_path[str(gemini_cfg / "skills")], ("copy", None))
-        self.assertEqual(by_path[str(t3_agy_own)], ("copy", None))
-        self.assertNotIn(str(t3_agy_shared / "skills"), by_path)
-
-        # Running the sync fills missing roles in ~/.agents/skills and ~/.claude/skills (preserving relative links)
-        buf = io.StringIO()
-        with contextlib.redirect_stdout(buf):
-            for dst_root, mode, link_base in discovered:
-                if mode == "copy":
-                    self.c.sync_skills_dir(str(skills), dst_root)
-                else:
-                    self.c.sync_skills_symlinks(str(skills), dst_root, link_base)
-        self.assertTrue((agents / "master").is_symlink())
-        self.assertEqual(os.readlink(claude / "master"), os.path.join("..", "..", ".agents", "skills", "master"))
-        self.assertFalse((gemini_cfg / "skills" / "master").is_symlink())
-        self.assertEqual((gemini_cfg / "skills" / "master" / "SKILL.md").read_text(), "master instructions")
-        self.assertEqual((t3_agy_own / "coordinator" / "SKILL.md").read_text(), "coordinator instructions")
 
 if __name__ == "__main__":
     unittest.main()

@@ -39,8 +39,8 @@ Create `~/.t3/workflows/mop/local.json` with your machine's routes:
   "governor": "optional-governor-thread-id",
   "routingFile": "/Users/you/.t3/workflows/mop/ROUTING.md",
   "rulesFiles": [
-    "/Users/you/.local/state/machine-leases/rules/fleet.md",
-    "/Users/you/.local/state/machine-leases/rules/machine.md"
+    "/Users/you/.local/state/master-of-puppets/rules/fleet.md",
+    "/Users/you/.local/state/master-of-puppets/rules/machine.md"
   ],
   "decisionModel": {
     "instanceId": "claudeAgent",

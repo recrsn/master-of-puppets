@@ -41,10 +41,14 @@ function readRoutingMarkdown(cfg) {
 }
 
 function readRulesMarkdown(cfg) {
-  const leaseDir = process.env.MACHINE_LEASE_DIR || join(homedir(), ".local", "state", "machine-leases");
+  const defaultDir = join(homedir(), ".local", "state", "master-of-puppets");
+  const legacyDir = join(homedir(), ".local", "state", "machine-leases");
+  const stateDir =
+    process.env.MOP_STATE_DIR ||
+    (existsSync(defaultDir) ? defaultDir : process.env.MACHINE_LEASE_DIR || legacyDir);
   const paths = Array.isArray(cfg.rulesFiles)
     ? cfg.rulesFiles
-    : [join(leaseDir, "rules", "fleet.md"), join(leaseDir, "rules", "machine.md")];
+    : [join(stateDir, "rules", "fleet.md"), join(stateDir, "rules", "machine.md")];
   const chunks = [];
   for (const p of paths) {
     if (p && existsSync(p)) {
