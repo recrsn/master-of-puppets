@@ -4,6 +4,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
   buildDecisionPrompt,
+  buildLaunchNotification,
   buildVectorAlertIntakePayload,
   buildVectorWebhookDecisionMessage,
   compactRulesMarkdown,
@@ -1167,4 +1168,55 @@ test("resolveRequesterDestination resolves puppet slugs and source fallbacks for
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
   assert.match(src, /"resolve-vector-requester"/);
   assert.match(src, /resolveRequesterDestination\(/);
+});
+
+test("buildLaunchNotification routes launch notices to Vector update when Vector is enabled without fallbackToMaster", () => {
+  const launch = {
+    puppetName: "ws-auth",
+    role: "ws",
+    topics: ["auth", "rbac"],
+    environment: "env-linux",
+  };
+  // Vector enabled without fallbackToMaster (even when master is configured) -> Vector update, no Master delivery
+  const vecCfg = validateConfig({
+    space: "demo",
+    project: "/example/repo",
+    master: { thread: "master-thread", environment: "env-master" },
+    vector: { enabled: true, url: "http://127.0.0.1:4310" },
+  });
+  const vecNotif = buildLaunchNotification(vecCfg, launch, "thread-auth-1");
+  assert.equal(vecNotif.kind, "vector_update");
+  assert.equal(vecNotif.item.kind, "update");
+  assert.equal(vecNotif.item.severity, "info");
+  assert.equal(vecNotif.item.source, "coordinator");
+  assert.equal(vecNotif.item.dedupeKey, "launch:ws-auth:thread-auth-1");
+  assert.match(vecNotif.item.summary, /Coordinator launched ws 'ws-auth'/);
+  assert.match(vecNotif.item.summary, /topics=auth,rbac/);
+
+  // Vector enabled WITH fallbackToMaster -> Master delivery
+  const fallbackCfg = validateConfig({
+    space: "demo",
+    project: "/example/repo",
+    master: { thread: "master-thread", environment: "env-master" },
+    vector: { enabled: true, url: "http://127.0.0.1:4310", fallbackToMaster: true },
+  });
+  const fallbackNotif = buildLaunchNotification(fallbackCfg, launch, "thread-auth-1");
+  assert.equal(fallbackNotif.kind, "master_delivery");
+  assert.equal(fallbackNotif.message.thread, "master-thread");
+  assert.equal(fallbackNotif.message.label, "master-routing-sync");
+
+  // Vector disabled with master -> Master delivery
+  const { config } = fixture();
+  const masterNotif = buildLaunchNotification(config, launch, "thread-auth-1");
+  assert.equal(masterNotif.kind, "master_delivery");
+  assert.equal(masterNotif.message.thread, "master-thread");
+
+  // No master configured and Vector disabled -> none
+  const noneNotif = buildLaunchNotification({ ...config, master: null }, launch, "thread-auth-1");
+  assert.equal(noneNotif.kind, "none");
+
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /buildLaunchNotification\(/);
+  assert.match(src, /"notify-launched-vector"/);
+  assert.match(src, /recordVectorItemHttp\(/);
 });

@@ -1052,6 +1052,52 @@ export function buildVectorAlertIntakePayload(webhookBody, fallbackKey = "vector
   });
 }
 
+export function buildLaunchNotification(cfg, launch, threadId) {
+  const topics = Array.isArray(launch?.topics) ? launch.topics : [];
+  const text =
+    "[Coordinator launched " +
+    launch.role +
+    " '" +
+    launch.puppetName +
+    "'] thread=" +
+    threadId +
+    (launch.environment ? " env=" + launch.environment : "") +
+    (topics.length ? " topics=" + topics.join(",") : "") +
+    ". Update ROUTING.md if needed.";
+  if (cfg?.vector?.enabled && !cfg.vector.fallbackToMaster) {
+    return jsonSafe({
+      kind: "vector_update",
+      item: {
+        kind: "update",
+        title: "Launched " + launch.role + " '" + launch.puppetName + "'",
+        summary: text,
+        category: "ops",
+        severity: "info",
+        source: "coordinator",
+        dedupeKey: "launch:" + launch.puppetName + ":" + threadId,
+        metadata: {
+          puppetName: launch.puppetName,
+          role: launch.role,
+          threadId,
+          ...(launch.environment ? { environment: launch.environment } : {}),
+          topics,
+        },
+      },
+    });
+  }
+  if (cfg?.master?.thread) {
+    return jsonSafe({
+      kind: "master_delivery",
+      message: {
+        ...cfg.master,
+        label: "master-routing-sync",
+        text,
+      },
+    });
+  }
+  return { kind: "none" };
+}
+
 const OUTBOX_ID_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,199}$/;
 
 export function outboxKey(id) {

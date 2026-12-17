@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
   buildDecisionPrompt,
+  buildLaunchNotification,
   buildVectorAlertIntakePayload,
   buildVectorWebhookDecisionMessage,
   emptyState,
@@ -99,6 +100,26 @@ async function fetchVectorItemHttp(vectorUrl, itemId) {
     return data?.item && typeof data.item === "object" ? data.item : data;
   } catch {
     return null;
+  }
+}
+
+async function recordVectorItemHttp(vectorUrl, item) {
+  try {
+    const url = vectorUrl.replace(/\/+$/, "") + "/api/items";
+    const resp = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json" },
+      body: JSON.stringify(item),
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) {
+      const body = await resp.text().catch(() => "");
+      return { ok: false, status: resp.status, error: body.slice(0, 300) };
+    }
+    const data = await resp.json().catch(() => ({}));
+    return { ok: true, itemId: data?.item?.id ?? data?.id ?? null };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
   }
 }
 
@@ -818,27 +839,23 @@ const mainWorkflow = workflow(
           }),
         ),
       );
-      yield* deliver(
-        cfg,
-        "launched",
-        [
-          {
-            ...cfg.master,
-            label: "master-routing-sync",
-            text:
-              "[Coordinator launched " +
-              plan.launch.role +
-              " '" +
-              plan.launch.puppetName +
-              "'] thread=" +
-              threadId +
-              (plan.launch.environment ? " env=" + plan.launch.environment : "") +
-              (plan.launch.topics.length ? " topics=" + plan.launch.topics.join(",") : "") +
-              ". Update ROUTING.md if needed.",
-          },
-        ],
-        run.id,
-      );
+      const launchNotif = buildLaunchNotification(cfg, plan.launch, threadId);
+      if (launchNotif.kind === "vector_update") {
+        const recorded = yield* step(
+          "notify-launched-vector",
+          json,
+          Effect.promise(() => recordVectorItemHttp(cfg.vector.url, launchNotif.item)),
+        );
+        return {
+          status: "launched",
+          puppet: plan.launch.puppetName,
+          ...updated,
+          ...(recorded?.itemId ? { vectorItemId: recorded.itemId } : {}),
+        };
+      }
+      if (launchNotif.kind === "master_delivery") {
+        yield* deliver(cfg, "launched", [launchNotif.message], run.id);
+      }
       return { status: "launched", puppet: plan.launch.puppetName, ...updated };
     }
 
