@@ -42,9 +42,10 @@ fleet-wide workflow rules in
 `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/FLEET.md`, with
 per-machine overrides in `rules/machine.md` (`node .../scripts/rules.ts list`).
 Do **not** send `VERIFY REQUEST` to the coordinator workflow; run independent
-verification via a fresh read-only `delegate_task` as directed by the active
-workflow rules (if it finds issues, fix them and start a fresh `delegate_task`
-rather than messaging an old delegate).
+verification via a fresh read-only `delegate_task` (`role: "review"`, and an
+explicit `target` when active rules specify a verifier model) as directed by
+the active workflow rules (if it finds issues, fix them and start a fresh
+`delegate_task` rather than messaging an old delegate).
 
 ## 1. Find your coordinator
 
@@ -99,7 +100,8 @@ send JOIN again from the new session and stop the old one (`protocol.md`,
 "Routes").
 
 Read active fleet and machine standing rules in
-`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/FLEET.md` and
+`rules/machine.md`
 (`node .../scripts/rules.ts list`) and any workflow instruction files under
 `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/workflows/`. If the user
 tells you a new project rule, report it via `coord.py send` (or persist it with
@@ -327,7 +329,7 @@ task is not a session and has no enrollment line. Before you start one, read
 must hand off to a fresh successor every 7 days
 ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)).
 Wait for a clean boundary (commits pushed, tree clean, no active subagent),
-write `$MACHINE_LEASE_DIR/handoffs/<slug>/HANDOFF.md`, cut over routes and PR
+write `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/handoffs/<slug>/HANDOFF.md`, cut over routes and PR
 watches to the successor, and retire the old thread once the successor confirms
 takeover.
 

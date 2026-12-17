@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   appendNote,
   deleteNote,
@@ -27,6 +29,15 @@ test("memory.ts reads, writes, appends, lists, and deletes notes with key valida
     const big = appendNote("checkpoint", "x".repeat(9000), dir);
     assert.equal(big.warned, true);
     assert.ok(big.bytes > 8192);
+
+    const scriptPath = fileURLToPath(new URL("../scripts/memory.ts", import.meta.url));
+    const setRes = spawnSync(process.execPath, [scriptPath, "set", "oversized", "y".repeat(9000)], {
+      env: { ...process.env, MOP_STATE_DIR: dir },
+      encoding: "utf8",
+    });
+    assert.equal(setRes.status, 0);
+    assert.match(setRes.stderr, /warning: note 'oversized' is \d+ bytes \(> 8192\)/);
+    assert.equal(deleteNote("oversized", dir), true);
 
     assert.throws(() => setNote("../escape", "bad", dir), /Invalid memory key/);
     assert.equal(deleteNote("checkpoint", dir), true);

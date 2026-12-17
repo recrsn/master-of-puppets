@@ -54,8 +54,11 @@ in [scouts.md](../master-of-puppets/references/scouts.md).
    deep diagnosis takes longer.
 4. **Read failures (`GAP`):** when a read fails, record/send `GAP` with the
    exact failing tool/query and error. For transient transport or MCP startup
-   handshake timeouts on `prod` scouts, retry on your **next normal tick** (do
-   not back off for an hour and blind P0 detection); reserve the 1-hour retry
+   handshake timeouts on `prod` scouts, hold your cursor and retry on your
+   **next normal tick** (do not back off for an hour and blind P0 detection),
+   and **do not escalate a single-tick transient timeout to P1** — wait for 2
+   consecutive failed ticks before escalating a transient read timeout to P1
+   (or record at most a `P2` gap until it persists). Reserve the 1-hour retry
    backoff for persistent non-transient failures (expired credentials, 401/403,
    missing tool/binary). If blocked on human/external action (expired
    credentials, missing permissions, offline proxy/helper), state the exact
@@ -63,7 +66,10 @@ in [scouts.md](../master-of-puppets/references/scouts.md).
    unresolved.
 5. **Inbound `deployment_watch` briefs:** when the coordinator sends a
    `deployment_watch` brief, add the release/PR to your watch list (in thread
-   context or `memory.ts`) and monitor it on your normal cadence.
+   context or `memory.ts`) and monitor it on your normal cadence. Prune
+   completed or superseded watches and rewrite your cursor note via
+   `memory.ts set` to stay compact (under 8 KiB) rather than appending an
+   unbounded historical log.
 6. **Report via Vector MCP (preferred when configured) or `coord.py send`:**
    - **When Vector MCP is available:** call `record_alert` directly with a
      stable incident/monitor slug `dedupeKey` (never embed run IDs or random

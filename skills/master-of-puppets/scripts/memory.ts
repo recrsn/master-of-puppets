@@ -114,7 +114,14 @@ function main(argv: string[]): void {
     return;
   }
   if (cmd === "set") {
-    const p = setNote(key, readInput(rest));
+    const input = readInput(rest);
+    const p = setNote(key, input);
+    const bytes = Buffer.byteLength(input.endsWith("\n") ? input : `${input}\n`, "utf8");
+    if (bytes > NOTE_WARN_BYTES) {
+      process.stderr.write(
+        `[memory.ts] warning: note '${key}' is ${bytes} bytes (> ${NOTE_WARN_BYTES}); prune old entries and keep cursor notes compact\n`,
+      );
+    }
     console.log(p);
     return;
   }
