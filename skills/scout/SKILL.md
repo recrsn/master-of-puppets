@@ -52,11 +52,15 @@ in [scouts.md](../master-of-puppets/references/scouts.md).
    proxy logs first to determine why it failed. Diagnose before alerting when
    reads take minutes; send the alert first and follow up with `UPDATE` when
    deep diagnosis takes longer.
-4. **Read failures (`GAP`):** when a read fails, send `GAP` with the exact
-   failing tool/query and error. Retry failing queries at most once an hour
-   with a timeout. If blocked on human/external action (expired credentials,
-   missing permissions, offline proxy/helper), state the exact unblocking
-   action needed and re-escalate at most once every 4 hours while unresolved.
+4. **Read failures (`GAP`):** when a read fails, record/send `GAP` with the
+   exact failing tool/query and error. For transient transport or MCP startup
+   handshake timeouts on `prod` scouts, retry on your **next normal tick** (do
+   not back off for an hour and blind P0 detection); reserve the 1-hour retry
+   backoff for persistent non-transient failures (expired credentials, 401/403,
+   missing tool/binary). If blocked on human/external action (expired
+   credentials, missing permissions, offline proxy/helper), state the exact
+   unblocking action needed and re-escalate at most once every 4 hours while
+   unresolved.
 5. **Inbound `deployment_watch` briefs:** when the coordinator sends a
    `deployment_watch` brief, add the release/PR to your watch list (in thread
    context or `memory.ts`) and monitor it on your normal cadence.
