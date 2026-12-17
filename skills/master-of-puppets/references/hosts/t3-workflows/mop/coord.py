@@ -82,7 +82,7 @@ def main():
     s_pup.add_argument("name")
     s_pup.add_argument("--thread", default=None)
     s_pup.add_argument("--env", default=None)
-    s_pup.add_argument("--role", choices=["goal", "ws", "scout"], default=None)
+    s_pup.add_argument("--role", choices=["goal", "ws", "scout", "helper"], default=None)
     s_pup.add_argument("--topics", default=None, help="Comma-separated routing topics")
     s_pup.add_argument("--project", default=None)
     s_pup.add_argument("--notes", default=None)

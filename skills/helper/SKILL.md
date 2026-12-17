@@ -57,7 +57,9 @@ send bounded requests directly to your thread.
      rendered `200 OK` vs a specific API field was inspected).
    - Mark any requested check, field or target you could not verify as
      **unverified**, and quote raw connection/auth/tool errors (for example VPN
-     offline or timeout) rather than guessing.
+     offline, remote linked helper asleep/unreachable, or timeout) rather than
+     retrying blindly or guessing. When a primary local helper can handle the
+     check without waking a remote linked helper, prefer the local helper first.
    - Use the user's reporting time zone when the caller asks for timestamps
      (keeping source timestamps in queries).
    - Never include raw secrets, tokens or credentials in replies.

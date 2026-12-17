@@ -272,59 +272,29 @@ function deliver(cfg, label, messages, runId) {
           return yield* Effect.fail(sent.value.error || "Linked delivery failed");
         }
       } else {
-        const sent = yield* agent.try("send-" + label + "-" + i, {
-          project: currentCfg.project,
-          ...modelSpec(relaySpec),
-          runtimeMode: "full-access",
-          timeout: relaySpec?.timeout ?? "5 minutes",
-          brief:
-            "Call t3_thread_send once with the exact parameters below, then call t3_submit_output with the result (including delivery from the tool response). Do nothing else.\n" +
-            JSON.stringify({
-              threadId: targetThread,
-              mode: "auto",
-              clientRequestId,
-              message: msg.text,
-            }),
-          returns: Schema.Struct({
-            delivered: Schema.Boolean,
-            delivery: Schema.optionalKey(Schema.String),
-            messageId: Schema.optionalKey(Schema.String),
-            error: Schema.optionalKey(Schema.String),
+        const cliSent = yield* step(
+          "send-" + label + "-" + i + "-cli",
+          json,
+          Effect.tryPromise(async () => {
+            const { stdout } = await runCli(
+              currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
+              ["thread", "send", "--json", targetThread, msg.text],
+              { timeout: 30000 },
+            );
+            try {
+              return JSON.parse(stdout);
+            } catch {
+              return { stdout: stdout.slice(0, 300) };
+            }
           }),
-        });
-        if (sent.outcome === "done" && sent.value.delivered) {
-          receipt = {
-            ...targetMsg,
-            status: "accepted",
-            delivery: sent.value.delivery ?? "auto",
-            messageId: sent.value.messageId ?? null,
-          };
-          delivered += 1;
-        } else {
-          const cliSent = yield* step(
-            "send-" + label + "-" + i + "-cli",
-            json,
-            Effect.tryPromise(async () => {
-              const { stdout } = await runCli(
-                currentCfg.cli || process.env.T3CODE_CLI_PATH || "t3",
-                ["thread", "send", "--json", targetThread, msg.text],
-                { timeout: 30000 },
-              );
-              try {
-                return JSON.parse(stdout);
-              } catch {
-                return { stdout: stdout.slice(0, 300) };
-              }
-            }),
-          );
-          receipt = {
-            ...targetMsg,
-            status: "accepted",
-            delivery: "cli-fallback",
-            messageId: cliSent?.messageId ?? null,
-          };
-          delivered += 1;
-        }
+        );
+        receipt = {
+          ...targetMsg,
+          status: "accepted",
+          delivery: cliSent?.delivery ?? "cli",
+          messageId: cliSent?.messageId ?? null,
+        };
+        delivered += 1;
       }
 
       yield* step(

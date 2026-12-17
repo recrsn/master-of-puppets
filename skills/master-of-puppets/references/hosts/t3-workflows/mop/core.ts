@@ -3,7 +3,7 @@
 
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:._%-]{0,255}$/;
-const ROLES = new Set(["goal", "ws", "scout"]);
+const ROLES = new Set(["goal", "ws", "scout", "helper"]);
 const SEVERITIES = new Set(["P0", "P1", "P2"]);
 const STATUSES = new Set(["active", "parked"]);
 const LOCAL_ENV_SENTINELS = new Set(["local", "localhost", "self", "none", "null"]);
@@ -394,6 +394,7 @@ export function buildDecisionPrompt(
           "- For P0/P1 or unowned `scout_alert` items that arrived via `coord.py send` (NOT already from Vector): still route to the owning `ws` workstream via `t3_thread_send`, and call vector `record_alert` (`title`, `summary`, `dedupeKey`, `severity`, `state: \"firing\" | \"resolved\"`, `source`, `links`, `bodyMd`, `metadata: { origin: \"coordinator\" }`) instead of messaging Master. Before creating a new `firing` alert, call vector `list_items` (`type: \"alert\"`) to check existing `firing`/`acknowledged` alerts and reuse the existing `dedupeKey` for the same ongoing incident (use stable incident/monitor slugs for `dedupeKey` — never embed `runId`s or random suffixes). If the incoming message is already a `[Vector Alert ...]` webhook event, do NOT call `record_alert` again — only route it to the owning `ws` (or `noop` if resolved and no WS action is needed).",
           "- Clearing resolved Vector alerts (CRITICAL — applies even when action is `noop`): Whenever a scout or owning WS/Goal reports that a previously alerted incident, monitor, or release failure has recovered, resolved, cleared, or subsided, call vector `list_items` (`type: \"alert\"`) to find matching open (`firing` or `acknowledged`) alerts and resolve EVERY matching alert (including duplicates) via `record_alert` (`state: \"resolved\"` with the exact existing `dedupeKey`) or `update_item` (`itemId`, `status: \"resolved\"`, with recovery evidence in `summary`). Never leave recovered incidents open in Vector.",
           "- For milestone/deploy notices that need no human decision: call vector `record_update` (`title`, `summary`, `dedupeKey`, `category`, `severity`, `source`, `links`) instead of messaging Master.",
+          "- Always set `source` in Vector calls to a clean canonical slug (the sender's puppet slug or `\"coordinator\"`) — never embed run IDs or raw thread IDs in `source`.",
         ]
       : []),
     "",
@@ -442,13 +443,27 @@ export function buildDecisionPrompt(
     "",
     "## Incoming message",
     JSON.stringify({
-      from: incoming.from,
+      from: resolveSenderName(st, incoming),
       fromThread: incoming.fromThread ?? null,
       fromEnvironment: incoming.fromEnvironment ?? null,
       message: incoming.message,
       pr: incoming.pr ?? null,
     }),
   ].join("\n");
+}
+
+export function resolveSenderName(state, incoming) {
+  const st = normalizeState(state);
+  const rawFrom = typeof incoming?.from === "string" ? incoming.from.trim() : "";
+  if (rawFrom && Object.hasOwn(st.puppets, rawFrom)) return rawFrom;
+  const fromThread = typeof incoming?.fromThread === "string" ? incoming.fromThread.trim() : "";
+  for (const [slug, puppet] of Object.entries(st.puppets)) {
+    if (!puppet || typeof puppet.thread !== "string") continue;
+    if ((fromThread && puppet.thread === fromThread) || (rawFrom && puppet.thread === rawFrom)) {
+      return slug;
+    }
+  }
+  return rawFrom || fromThread || "unknown";
 }
 
 function destOf(puppet, localEnv) {
@@ -472,7 +487,7 @@ function planExecutionInner(config, state, incoming, decision) {
   const cfg = validateConfig(config);
   const st = normalizeState(state);
   const master = guardDest(cfg, cfg.master);
-  const senderLabel = incoming.from || incoming.fromThread || "unknown";
+  const senderLabel = resolveSenderName(st, incoming);
   const action = decision?.action;
 
   if (action === "noop") {

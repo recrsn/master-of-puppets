@@ -17,6 +17,7 @@ import {
   normalizeEnvironment,
   outboxKey,
   planExecution,
+  resolveSenderName,
   validateConfig,
 } from "./mop/core.ts";
 
@@ -824,7 +825,7 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   // Decide runs full-access to send directly via t3_thread_send(mode: "auto") and records deliveries/outbox
   assert.match(src, /agent\("decide",[\s\S]*?runtimeMode: "full-access"/);
   assert.match(src, /"record-direct-deliveries"/);
-  assert.match(src, /agent(?:\.try)?\("send-" \+ label \+ "-" \+ i/);
+  assert.match(src, /"send-" \+ label \+ "-" \+ i \+ "-cli"/);
   assert.match(src, /agent\("flush-batch"/);
   assert.match(src, /cfg\.relayModel \?\? cfg\.decisionModel/);
   assert.match(src, /mode: "auto"/);
@@ -1050,7 +1051,7 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.match(src, /signal\(\{\s*workflow:\s*name,\s*channel:\s*"vector:" \+ (?:parsed|dec)\.itemId\s*\}/);
   assert.match(src, /op:\s*Schema\.optionalKey\(Schema\.Literals\(\["upsert",\s*"park",\s*"unpark",\s*"remove"\]\)\)/);
   assert.match(src, /vectorItemId\.startsWith\("dec_"\)/);
-  assert.match(src, /agent\.try\("send-" \+ label \+ "-" \+ i/);
+  assert.doesNotMatch(src, /agent\.try\("send-" \+ label \+ "-" \+ i/);
   assert.match(src, /"send-" \+ label \+ "-" \+ i \+ "-cli"/);
   assert.match(src, /sigStatus === "buffered" &&[\s\S]*(?:parsed|dec)\.requesterThread/);
   assert.match(src, /async function fetchVectorItemHttp\(/);
@@ -1213,4 +1214,29 @@ test("vector alert.updated webhook builds coordinator intake payload and guards 
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
   assert.match(src, /eventType === "alert\.updated"/);
   assert.match(src, /"start-main-from-alert"/);
+});
+
+test("resolveSenderName canonicalizes raw thread IDs to puppet slugs and helper role is accepted", () => {
+  const { config, state } = fixture();
+  const withHelper = mutateState(config, state, {
+    kind: "upsert_puppet",
+    name: "browser-helper",
+    thread: "thread-browser-1",
+    role: "helper",
+    topics: ["browser"],
+  }).state;
+  assert.equal(withHelper.puppets["browser-helper"].role, "helper");
+
+  assert.equal(
+    resolveSenderName(withHelper, { from: "thread-ui", fromThread: "thread-ui", message: "hi" }),
+    "ui",
+  );
+  assert.equal(
+    resolveSenderName(withHelper, { from: "caller", fromThread: "thread-browser-1", message: "hi" }),
+    "browser-helper",
+  );
+  assert.equal(
+    resolveSenderName(withHelper, { from: "custom-sender", message: "hi" }),
+    "custom-sender",
+  );
 });

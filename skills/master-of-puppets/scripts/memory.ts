@@ -63,10 +63,21 @@ export function setNote(key: string, content: string, stateDir: string = resolve
   return p;
 }
 
-export function appendNote(key: string, content: string, stateDir: string = resolveStateDir()): string {
+export const NOTE_WARN_BYTES = 8192;
+
+export function appendNote(
+  key: string,
+  content: string,
+  stateDir: string = resolveStateDir(),
+  warnBytes: number = NOTE_WARN_BYTES,
+): { path: string; bytes: number; warned: boolean } {
   const existing = getNote(key, stateDir) ?? "";
   const sep = existing && !existing.endsWith("\n") ? "\n" : "";
-  return setNote(key, `${existing}${sep}${content}`, stateDir);
+  const next = `${existing}${sep}${content}`;
+  const p = setNote(key, next, stateDir);
+  const bytes = Buffer.byteLength(next.endsWith("\n") ? next : `${next}\n`, "utf8");
+  const warned = bytes > warnBytes;
+  return { path: p, bytes, warned };
 }
 
 export function deleteNote(key: string, stateDir: string = resolveStateDir()): boolean {
@@ -108,8 +119,13 @@ function main(argv: string[]): void {
     return;
   }
   if (cmd === "append") {
-    const p = appendNote(key, readInput(rest));
-    console.log(p);
+    const res = appendNote(key, readInput(rest));
+    if (res.warned) {
+      process.stderr.write(
+        `[memory.ts] warning: note '${key}' is ${res.bytes} bytes (> ${NOTE_WARN_BYTES}); compact with 'memory.ts set ${key} ...'\n`,
+      );
+    }
+    console.log(res.path);
     return;
   }
   if (cmd === "delete") {

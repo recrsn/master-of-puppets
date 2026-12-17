@@ -19,9 +19,14 @@ test("memory.ts reads, writes, appends, lists, and deletes notes with key valida
     assert.equal(getNote("checkpoint", dir), null);
 
     setNote("checkpoint", "line 1", dir);
-    appendNote("checkpoint", "line 2", dir);
+    const app = appendNote("checkpoint", "line 2", dir);
+    assert.equal(app.warned, false);
     assert.equal(getNote("checkpoint", dir), "line 1\nline 2\n");
     assert.deepEqual(listNotes(dir), ["checkpoint"]);
+
+    const big = appendNote("checkpoint", "x".repeat(9000), dir);
+    assert.equal(big.warned, true);
+    assert.ok(big.bytes > 8192);
 
     assert.throws(() => setNote("../escape", "bad", dir), /Invalid memory key/);
     assert.equal(deleteNote("checkpoint", dir), true);

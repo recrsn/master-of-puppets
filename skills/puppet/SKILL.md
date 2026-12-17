@@ -6,7 +6,7 @@ description: Join a master-of-puppets coordinator as a member ("puppet") and wor
 # Puppet
 
 If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
-If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md).
+If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md) — call Vector `record_decision` directly (with `metadata: { requesterThread, requesterEnvironment }` and clean canonical `source`) for human approvals/decisions so the Vector webhook routes the answer straight back to your thread without a coordinator hop, and call `record_update` for non-actionable milestones instead of sending routine FYI chatter to `coord.py send`.
 
 You are a member of a coordinator fleet. The coordinator workflow owns routing,
 verification, and standing-rule enforcement. You do the task: code, tests,
