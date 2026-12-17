@@ -48,7 +48,6 @@ observed peak unless you tell me why the run is smaller.
 | `UPDATE — <scout> — <fingerprint> — <change>`, `GAP — <scout> — P1\|P2 — ...`, `DONE — <scout> — ...` | `note` and `member update`; a P1 GAP that blinds members is a host problem to fix or take to the user; after DONE, accept the scout's LEAVE (`leave --no-release-check`) |
 | `UPDATE — <name> — <phase> — <fact>` | `member update` |
 | `DEPLOY REQUEST — <PR URL> — <full merge SHA on main> — services: <affected services> — regions: <affected regions> — order: <dependencies or none> — gates: <DB/config prerequisites or none>` | The PR owner sends this with the merge report for every production-shipping PR. Verify the SHA on the project's main branch, record the request, and route it through the normal release train or defer with a reason. Key it by PR and merge SHA so duplicate deliveries refer to the same request. |
-| `VERIFY REQUEST — <member> — <PR URL> — head <sha> — stream <slug> todo <id>` | Follow [Draft verification](#draft-verification). The owner supplies the validation evidence for this draft head. |
 | `TASK REQUEST — <name> — <task> — <why> — PRs <n ...\|none>` | Only coordinators start top-level sessions. Decide; to run it, `enroll` it under you and start it (SKILL.md, "Members and tasks"); it answers to you |
 | `<KIND> REQUEST — <name> — <summary> — <details>` | A custom workflow request defined in `$MACHINE_LEASE_DIR/workflows/` ("Protocol extensions", below); handle it per the workflow file, or ask the user when it needs approval |
 | `CLOUD TASK — <name> — <taskId> — <url> — <task> — PRs <n>` | `member add --tool <cloud-provider>`, `cloud-<slug>.txt` (`references/coderabbit-cloud.md`, "Record") |
@@ -63,8 +62,6 @@ observed peak unless you tell me why the run is smaller.
 | Situation | Message |
 | --- | --- |
 | Active PR | `ACTIVE — #<n>. Goal: MERGED. Next: <one step>.` |
-| Draft verification failed | `VERIFY FAILED — #<n> — <gaps>`. The owner fixes the gaps, validates the new draft and sends a new request. |
-| Draft verification passed and eligible for normal auto-merge | `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`. The owner takes it through MERGED. If you use CodeRabbit, see [its Ready message](coderabbit.md#draft-verification). |
 | Paused PR | `PAUSE — #<n> waits for #<m>. No merges from main, no fixes, automatic PR repair (Auto-fix or a repair heartbeat) off on #<n>.` |
 | Bottom merged | `ACTIVE — #<n>: #<m> merged (<sha>). I retargeted #<n> to main. Merge origin/main into your branch, resolve, push.` |
 | Heartbeat round | `STATUS? — phase, PR state, blockers, anything the user decided.` |
@@ -83,64 +80,33 @@ observed peak unless you tell me why the run is smaller.
 | Handoff done, member replaced | `HANDOFF COMPLETE — <name>` (it sends LEAVE) |
 | Handoff done, member moves | `HANDOFF COMPLETE — <name> — JOIN <receiver>` |
 
-## Draft verification
+## Independent verification
 
-Use this procedure for a verification requested by the user or required by the project.
-On receipt, read `coordinator.py stream todo show --name <slug> --id <id>`.
-Use a separate todo for each independently verified PR so its verdict stays
-attached to that PR. If it already passed and the follow-up stays within the
-verified requirements, retain the original verdict and SHA. The owner carries
-on without another verification request or clearance message.
-Match the repository, PR, base and full head SHA to the owner's draft and its
-validation evidence. If evidence for a required pre-Ready check is pending,
-keep the draft unverified and tell the owner which result to supply. Resume
-on that evidence even if the head SHA is unchanged.
-Give **one fresh read-only subagent** the structured
-todo, applicable PR rules, validation evidence, base and head SHAs, and the
-owner's worktree path when accessible. Have it inspect the committed code
-there: use `git diff <base>...<head>` to locate changes, then follow relevant
-callers, interfaces and tests to establish behavior. Read files at the
-requested commit (`git show <head>:<path>`) if the checkout is dirty or has
-moved. Leave the owner's checkout untouched. Before fetching, check the
-supplied base and head in the existing repository with
-`git cat-file -e '<sha>^{commit}'` for each SHA. If both commits and their
-merge base are available, review them there. Fetch missing history only if
-the comparison needs it.
+Exact PR, build, verification, push, CI, and hosted-review ordering is defined
+in the active fleet rulebook (`rules/fleet.md`) with per-machine overrides in
+`rules/machine.md` — not hardcoded in skills.
 
-When a requirement depends on a public endpoint, trace the public host and
-path through each relevant deployment configuration to the intended handler.
-If a route is missing, report which target needs it and any approval needed
-to enable it. Passing handler tests alone cannot establish public reachability.
+When independent verification runs (typically via a fresh read-only
+`delegate_task` launched by the owning puppet against the worktree or target
+head):
 
-If the verifier cannot access the worktree, use another checkout containing
-those commits or read the PR changes and source files at the exact head
-through the repository host. If required context is inaccessible, identify
-the missing evidence and withhold a pass. Return a verdict against each
-requirement and subtask, identifying scope drift, missed edge cases or
-unapproved high-risk changes, and confirm the PR body follows the repository's
-PR template when one exists. Apply the [draft scope and limits rule](rules.md#scope-and-limits-in-a-draft)
-to each new restriction; identify the unsupported change in a failed verdict.
-
-Issue the first VERIFIED reply only after the fresh subagent returns a passing
-verdict on this PR's requirements. This also applies to test-only, small, or
-config-only PRs; never self-issue a first VERIFIED from a direct `git diff`. If the only
-result is output from a background diff or test command, give it to the
-reviewer as evidence and wait for the verdict.
-Before recording the result, confirm the draft head and agreed scope still
-match what the verifier examined. For a stale result, request the current
-draft and evidence. Record the verdict with
-`stream todo verify --name <slug> --id <id> --status passed|failed --pr <n> --sha <sha> --note "<summary>"`.
-Send the matching reply above. For duplicate deliveries of the same request,
-reuse the recorded result. When an applicable [approval gate](rules.md#pr-rules) remains open,
-withhold the normal auto-merge message.
-
-After a pass the owner handles in-scope review fixes, CI and conflict
-resolution through merge. Request verification again if the work crosses
-the verified requirements. When verifying a delta re-verification request,
-always confirm its base SHA matches the last recorded `VERIFIED` head SHA
-(never an unverified intermediate push); if the requested base does not
-match, verify the full diff from the last `VERIFIED` SHA (or base branch)
-so no intermediate commit skips verification. Report MERGED with the merge SHA.
+- Give **one fresh read-only verifier** the task requirements, applicable PR
+  rules, validation evidence, base and head commits/refs, and the worktree path
+  (or remote branch when a machine override runs verification on another host).
+- Inspect the diff (`git diff <base>...<head>` or working tree diff), follow
+  relevant callers, interfaces, and tests to establish behavior, and leave the
+  owner's checkout untouched.
+- When a requirement depends on a public endpoint, trace the public host and
+  path through each relevant deployment configuration to the intended handler.
+  Passing handler tests alone cannot establish public reachability.
+- Return a verdict against each requirement, identifying scope drift, missed
+  edge cases, or unapproved high-risk changes, and apply the
+  [scope and limits rule](rules.md#scope-and-limits-in-a-change).
+- If verification finds issues, fix them, re-validate, and launch a **fresh**
+  verification `delegate_task` (never send follow-ups to an old delegate).
+- After a pass, the owner publishes and handles in-scope review fixes, CI, and
+  conflict resolution through merge per the active workflow rules. Re-verify if
+  the work crosses the verified requirements. Report MERGED with the merge SHA.
 
 ## Routes
 

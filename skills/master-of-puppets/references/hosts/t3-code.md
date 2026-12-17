@@ -17,7 +17,7 @@ On workflow-coordinator hosts:
   reads live on every run alongside active standing rulebooks (`rules/fleet.md`,
   `rules/machine.md`, or configured `rulesFiles`) to choose one action:
   `enforce_rule`, `escalate_master`, `route_work`, `launch_thread`,
-  `scout_alert`, `verify_pr`, `deployment_watch`, `update_puppet`, or `noop`.
+  `scout_alert`, `deployment_watch`, `update_puppet`, or `noop`.
   Standing-rule violations or questions already answered by standing rules are
   enforced directly on the sender (`enforce_rule`) rather than escalated to
   Master.
@@ -50,7 +50,7 @@ deferred: load one by name before you call it.
 | Start a subagent | Claude `Agent`, Codex `collaboration.spawn_agent`, Antigravity ACP `invoke_subagent`, or `delegate_task` |
 | Start an independent session (coordinators only) | When the user requests a new session, use `t3_thread_launch` with the enrollment line first in the prompt. Start each member at or below your own runtime mode ("Starting sessions", below). |
 | Ask the user | Claude `AskUserQuestion`; Codex `request_user_input_async`; Antigravity ACP `ask_question`; plain chat as the last choice |
-| Create or bind a PR | `pull_request_create` (pass `draft: true` whenever draft verification is required); `link_pull_request` with the full URL; `watch_pull_request` when asked to watch it; `unwatch_pull_request` while a PR is paused or held on a prerequisite |
+| Create or bind a PR | `pull_request_create` (following active fleet/machine PR workflow rules); `link_pull_request` with the full URL; `watch_pull_request` when asked to watch it; `unwatch_pull_request` while a PR is paused or held on a prerequisite |
 
 When reading a PR diff with `pull_request_read`, the patch text is in
 `diff.patch`. For a full diff, pass each `diff.nextCursor` as `cursor` on

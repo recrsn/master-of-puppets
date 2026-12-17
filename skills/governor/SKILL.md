@@ -114,7 +114,7 @@ Run each pass quietly and systematically:
 2. **Audit active workstreams** (check the latest 3–4 messages and linked PR
    watch state of each unsettled workstream):
    - **Planned-but-unstarted work:** an agent stopped at "I will/would do X" or
-     finished edits and paused to ask whether to commit or open a draft PR even
+     finished edits and paused to ask whether to commit or open a PR even
      though standing authority already covers it. Send a direct, concise nudge
      to that workstream to execute the authorized next step now.
    - **Unreported blockers or completed checks:** a workstream hit a blocker or
@@ -138,8 +138,8 @@ Run each pass quietly and systematically:
      `coord.py puppet upsert` / role routes and retiring the predecessor's
      schedule once the successor confirms takeover).
    - **Operational & rulebook compliance (default owner):** catch missing
-     `DEPLOY REQUEST`s, unverified drafts marked Ready when verification is
-     required, unquoted approval claims, or standing user directives broadcast
+     `DEPLOY REQUEST`s, violations of active fleet/machine PR and verification
+     workflow rules, unquoted approval claims, or standing user directives broadcast
      in chat without a persisted `[Rule <id>]` in `rules/*.md`, and route the
      corrective action to the owning coordinator. (Do not also run a general
      `compliance` scout for these same checks.)

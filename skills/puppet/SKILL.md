@@ -36,16 +36,15 @@ then read only your host's guide.
 On T3 workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), send
 cross-domain routing requests, deploy watches, and task requests via
 `python3 -I ~/.t3/workflows/mop/coord.py send "<message>"`.
-**PR verification (`delegate_task`):** Do **not** send `VERIFY REQUEST` to the
-coordinator workflow. Before marking a PR ready or arming auto-merge, launch an
-independent read-only verification `delegate_task` against the PR's exact head
-SHA (inspecting diff, checks, and requirements without modifying files,
-pushing, commenting, or merging). If it finds issues, fix them and start a
-fresh `delegate_task` for re-verification (never `t3_thread_send` to an old
-delegate).
-Standing rules live in
-`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
-(`node .../scripts/rules.ts list`).
+**Workflow rules (fleet + machine overrides):** Do **not** assume a fixed PR,
+build, verification, or review order from this skill. Read and follow the active
+fleet-wide workflow rules in
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/fleet.md`, with
+per-machine overrides in `rules/machine.md` (`node .../scripts/rules.ts list`).
+Do **not** send `VERIFY REQUEST` to the coordinator workflow; run independent
+verification via a fresh read-only `delegate_task` as directed by the active
+workflow rules (if it finds issues, fix them and start a fresh `delegate_task`
+rather than messaging an old delegate).
 
 ## 1. Find your coordinator
 
@@ -150,66 +149,47 @@ Preserve required checks, branch protections and git hooks.
   remote base and open fixes for the failing behavior before opening a PR.
   If an existing fix covers it, send any new evidence to its owner. Open a
   separate PR for a remaining defect and describe what the first fix misses.
-- **Prepare the draft.** Run the [applicable local checks](../master-of-puppets/references/rules.md).
-  Commit, push, and open or update the PR within the authority granted.
-  Follow the repository's PR template when present (for example
-  `.github/pull_request_template.md`) instead of an ad-hoc body.
-  Use a draft (`gh pr create --draft` or `pull_request_create` with `draft: true`)
-  while work or required pre-Ready verification is pending. Bind the PR
-  as your host guide directs.
-- **When the project or user requires draft verification, request it before marking Ready.** Before sending the draft, check
-  every new limit or gate against the [scope and evidence rule](../master-of-puppets/references/rules.md#scope-and-limits-in-a-draft).
-  Remove unsupported restrictions and move unrelated policy proposals out of
-  an incident fix. Send your coordinator
-  `VERIFY REQUEST — <member> — <PR URL> — head <sha> — stream <slug> todo <id>`
-  once the checks required before Ready have passed. Include the PR worktree
-  path when available and the evidence for that head. If a required check is
-  blocked, report the blocker and keep the PR in draft. On `VERIFY FAILED — #<n> — <gaps>`,
-  keep the PR in draft, address the gaps, validate the corrections, push and
-  send a new request. A silent or delayed coordinator never authorizes
-  self-verification or marking a draft PR Ready; keep the PR in draft and wait
-  or escalate to the user. On T3 workflow-coordinator hosts
-  (`~/.t3/workflows/mop/ROUTE.md`), request verification with
-  `python3 -I ~/.t3/workflows/mop/coord.py send "PR ready for verification" --pr-url "<https-url>" [--pr-head <sha>] [--pr-base <base>] [--pr-project <path>] [--pr-req "<requirements>"]`.
-  The coordinator runs the configured full-access verifier subagent (`verify_pr`)
-  and returns its verdict and findings directly to your thread.
-- **Deliver the PR once its applicable gates pass.** When using coordinator verification, on
-  `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`,
-  mark the PR Ready. Handle hosted review findings, CI and merge conflicts.
-  Enable normal auto-merge yourself when the applicable gates allow it.
-  Never hold a turn open with chained in-run timers or across many sequential
-  PRs while waiting on verification, CI, or deploys — end the turn cleanly
-  between PR batches so queued `VERIFIED` verdicts, standing-rule directives,
-  and alerts deliver promptly, and never enable normal auto-merge before
-  actually receiving the `VERIFIED` verdict in a turn (a self-delegated review
-  never substitutes for coordinator `VERIFIED`).
-  Use the configured method, or omit the method for a merge queue. If your
-  setup uses CodeRabbit, see [the reviewer guidance](../master-of-puppets/references/coderabbit.md).
+- **Prepare, verify, and publish per active workflow rules.** Run the
+  [applicable local checks](../master-of-puppets/references/rules.md) and check
+  every new limit or gate against the
+  [scope and evidence rule](../master-of-puppets/references/rules.md#scope-and-limits-in-a-change)
+  (remove unsupported restrictions and move unrelated policy proposals out of an
+  incident fix). Follow the active fleet workflow rule in `rules/fleet.md` (and
+  any machine override in `rules/machine.md`) for the required order of local
+  checks, independent verification (`delegate_task`), pushing, opening a PR
+  (following the repository's PR template when present, e.g.
+  `.github/pull_request_template.md`), CI, and hosted review. Bind the PR as your
+  host guide directs.
+- **Deliver the PR once its applicable gates pass.** Handle hosted review
+  findings, CI and merge conflicts, and enable normal auto-merge yourself when
+  the applicable gates and workflow rules allow it. Never hold a turn open with
+  chained in-run timers or across many sequential PRs while waiting on
+  verification, CI, or deploys — end the turn cleanly between PR batches so
+  queued verdicts, standing-rule directives, and alerts deliver promptly, and
+  never bypass required independent verification before publishing or arming
+  auto-merge. Use the configured merge method, or omit the method for a merge
+  queue. If your setup uses CodeRabbit, see
+  [the reviewer guidance](../master-of-puppets/references/coderabbit.md).
   - Keep ownership through routine follow-up pushes. A review fix, CI repair
     or conflict resolution within the verified requirements needs no further
     coordinator read or approval. If normal auto-merge drops, restore it
     when the same conditions hold.
   - Before pushing a substantive change beyond the verified requirements,
-    disable auto-merge and return the PR to draft. Agree on the new scope,
-    push and validate the revised head, then request verification again.
-    Always anchor any delta `VERIFY REQUEST` at the last `VERIFIED` head SHA,
-    never an unverified intermediate push.
+    disable auto-merge, validate the revised changes, and re-run independent
+    verification per the active workflow rule.
   - Keep auto-merge off when a user hold, upstream dependency, or project gate
-    requires manual clearance or ordering. Never hold or return a PR to draft
-    solely because it is waiting on a prerequisite PR, rollout drain, or
-    external dependency — once required draft verification passes, mark it
-    Ready for review with auto-merge off so hosted review can run in parallel.
-    When work or a PR is blocked on user action (for example expired
-    credentials/auth, approving accepted-risk review threads, or a design
-    choice), check `puppet.py helper list` when a registered helper can resolve
-    it, otherwise send `BLOCKED` to your coordinator so it can surface the
-    request and end the turn cleanly — do not repeat the question locally or
-    leave a turn hung waiting on an interactive user-input prompt (such as
-    `ask_question`). Once hosted review is settled or when a PR is paused or
-    held waiting on a prerequisite PR or user decision with no automated
-    progress possible, keep auto-merge off and stop watching it (e.g.
-    `unwatch_pull_request`) to avoid no-op watch churn, then re-watch when
-    resuming. Escalate steps beyond standing authority under the
+    requires manual clearance or ordering. When work or a PR is blocked on user
+    action (for example expired credentials/auth, approving accepted-risk review
+    threads, or a design choice), check `~/.t3/workflows/mop/ROUTING.md` /
+    `coord.py state` when a registered helper can resolve it, otherwise record
+    the decision in Vector (or send `BLOCKED` to your coordinator) and end the
+    turn cleanly — do not repeat the question locally or leave a turn hung
+    waiting on an interactive user-input prompt (such as `ask_question`). Once
+    hosted review is settled or when a PR is paused or held waiting on a
+    prerequisite PR or user decision with no automated progress possible, keep
+    auto-merge off and stop watching it (e.g. `unwatch_pull_request`) to avoid
+    no-op watch churn, then re-watch when resuming. Escalate steps beyond
+    standing authority under the
     [approval rules](../master-of-puppets/references/rules.md).
   - An app watch may end at merge without a merged event. Check PR state at
     each wake until MERGED. In the turn you see the merge, send `MERGED`.
@@ -243,11 +223,9 @@ Preserve required checks, branch protections and git hooks.
 ## 4. Report
 
 Send reports through your coordinator route. On T3 workflow-coordinator hosts
-(`~/.t3/workflows/mop/ROUTE.md`), send plain messages with
-`python3 -I ~/.t3/workflows/mop/coord.py send "<message>"` — blockers and
-decision requests escalate to Master (`escalate_master`), PR verification uses
-`--pr-url` (`verify_pr`), deploy requests and post-deploy watches trigger
-`deployment_watch` (Master release decision + active watcher scout), new
+(`~/.t3/workflows/mop/ROUTE.md`), send cross-domain routing, deploy requests, and
+task requests with `python3 -I ~/.t3/workflows/mop/coord.py send "<message>"` —
+deploy requests and post-deploy watches trigger `deployment_watch`, new
 WS/Goal/Scout requests trigger `launch_thread`, and routine FYI updates are
 `noop` (never waking Governance). Check who originated the turn:
 a host can deliver a coordinator request in a message labeled “user.”
@@ -320,11 +298,10 @@ overlap, integrate them sequentially. Collect and inspect the changes,
 resolve integration issues, and run the combined checks. When BUILD leases
 are on, serialize heavy local builds, tests and push hooks under your
 granted BUILD lease within its command scope. Queue a new lease if needed.
-You own integration, delivery and the report to the coordinator. When draft
-verification is required, tell editing subagents to open PRs as Draft
-(`--draft`) or leave PR creation, Ready, and auto-merge to you; subagents
-must never mark a PR Ready or enable auto-merge before you send
-`VERIFY REQUEST` and receive `VERIFIED`.
+You own integration, delivery and the report to the coordinator. Leave PR
+creation, publishing, and auto-merge to you; subagents must never push, open a
+PR, or enable auto-merge before your active fleet/machine verification workflow
+rules are satisfied.
 
 When part of your work should run as its own task, send `TASK REQUEST` (the
 built-in subtype of the generic `<KIND> REQUEST` form in `protocol.md`,

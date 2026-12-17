@@ -160,9 +160,9 @@ In each heartbeat round, for each `coderabbit` member:
   PAUSE to a cloud task. If repairs would conflict with an explicit hold or
   a changing dependency, arrange to suspend those repairs within the granted
   permissions. Independent fixes can continue.
-- The coordinator handles stack retargeting. Bind the delivered draft to
-  a workstream owner. The owner follows the project’s review and merge rules,
-  including draft verification when required.
+- The coordinator handles stack retargeting. Bind the delivered PR to
+  a workstream owner. The owner follows the active fleet/machine PR,
+  verification, review, and merge rules.
   Autofix can resolve conflicts after a retarget.
 - Leases do not apply. Cloud runs use no resources of this machine.
 - Commands that bill or change shared state run only when the user asks for

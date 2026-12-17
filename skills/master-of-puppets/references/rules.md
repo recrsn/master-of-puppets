@@ -35,14 +35,17 @@ member to cross those limits.
 
 ## PR rules
 
+Exact PR, build, verification, push, CI, and hosted-review workflows are **not**
+hardcoded in skills — follow the active fleet-wide workflow rules in
+`rules/fleet.md` with per-machine overrides in `rules/machine.md`.
+
 1. Run the smallest checks covering the changed behavior and affected
    boundaries, including local E2E when applicable or explicitly required.
    Preserve required CI, security, data-integrity and release checks. Reuse
    passing evidence for unchanged code: a new SHA from a mechanical merge or
    formatter churn does not need a new E2E. Expand checks for concrete risk or
-   failures. Open or update the draft and publish the evidence for that head.
-   When the user or project requires [draft verification](protocol.md#draft-verification),
-   request it before marking Ready. Otherwise follow the repository’s review process.
+   failures. Follow the active fleet/machine workflow rules for independent
+   verification and publishing the PR with evidence.
    Add a concrete regression test for a reproducible defect and satisfy required
    coverage gates. Omit redundant tests such as assertions that merely repeat
    configuration literals.
@@ -52,15 +55,16 @@ member to cross those limits.
    permissions with the plan results. Route needed grants to the authorized owner.
 2. The PR description follows the repository's template. Keep mock, type and
    unit results separate from real E2E.
-3. After `VERIFIED`, the owner marks the draft Ready, handles hosted review,
-   CI and conflicts, and enables normal auto-merge within the verified scope.
+3. Once required verification and gates pass per the active workflow rules, the
+   owner handles hosted review, CI and conflicts, and enables normal auto-merge
+   within the verified scope.
    Keep explicit user holds, branch protections and repository approval rules.
    Use the project’s approval policy for migrations, infrastructure, flags and
    admin merges. Escalate changes beyond standing authority and resolve actual
    ownership conflicts. A pre-merge gate ends at merge. Follow independently
    applicable release gates.
-   Enabling normal auto-merge completes coordinator clearance within the verified
-   scope. The owner follows rule 7 without a second approval or SHA-pinning step.
+   Enabling normal auto-merge completes clearance within the verified scope.
+   The owner follows rule 7 without a second approval or SHA-pinning step.
 4. Verify each review finding against the source. Fix valid ones, explain
    skipped ones, resolve threads only after the fix is pushed.
 5. Keep repairing real blockers until MERGED. Before calling a failure
@@ -79,12 +83,12 @@ member to cross those limits.
 7. Auto-merge enabled, queued and MERGED are separate states. Continue until
    the host shows MERGED with a merge SHA.
 
-## Scope and limits in a draft
+## Scope and limits in a change
 
 For each new cap, budget, fence or gate, the author cites a concrete platform
 or API constraint, a measured production failure, or an explicit user requirement.
 Explain how the chosen threshold or mechanism follows from that evidence. The
-draft verifier rejects unsupported size, depth, count and time limits, session
+verifier rejects unsupported size, depth, count and time limits, session
 budgets, extra shadow flags, custom allowlists duplicating OS or sandbox isolation,
 and defensive branches for states the interface already excludes. Preserve existing
 security boundaries. Keep incident fixes scoped to the defect; propose any

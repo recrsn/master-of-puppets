@@ -7,7 +7,7 @@ description: Coordinate agent sessions on one machine, drive PR stacks to merge,
 
 If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
 If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md).
-When `~/.t3/workflows/mop/ROUTE.md` is present on a T3 Code host, the local stateless decision-model workflow coordinator (`mop/coord.py` + `mop/ROUTING.md` + live standing rulebooks, [t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)) owns routing and direct standing-rule enforcement (`enforce_rule`, `escalate_master`, `route_work`, `launch_thread`, `scout_alert`, `verify_pr`, `deployment_watch`, `update_puppet`, `noop`) — do not start a second coordinator session on that host.
+When `~/.t3/workflows/mop/ROUTE.md` is present on a T3 Code host, the local stateless decision-model workflow coordinator (`mop/coord.py` + `mop/ROUTING.md` + live standing rulebooks, [t3-workflows/README.md](../master-of-puppets/references/hosts/t3-workflows/README.md)) owns routing and direct standing-rule enforcement (`enforce_rule`, `escalate_master`, `route_work`, `launch_thread`, `scout_alert`, `deployment_watch`, `update_puppet`, `noop`) — do not start a second coordinator session on that host.
 
 The coordinator drives the work of many sessions to completion. Its main job is
 to take PR stacks to MERGED, through watchers, a scheduled heartbeat round that
@@ -293,18 +293,14 @@ message and prints your host's app route to send it by; send it there.
   With leases off, tell the member to run authorized local checks directly using the
   repository's CPU-budget commands where available. Include BUILD or E2E lease
   instructions only when that host has leases on.
-- **Verification requests** for draft PRs start with the recorded verdict
-  ([Draft verification](../master-of-puppets/references/protocol.md#draft-verification)).
-  Assign each required review, including browser checks, to a fresh verification
-  subagent. Give it the exact criteria, target, and permitted actions. Use the
-  machine or project's verifier preference for new requests. When the user asks
-  to let a check finish, apply a changed preference to the next request.
-  Check that the evidence establishes each requested result before relaying
-  the verdict. For example, if a request succeeded and the page rendered,
-  but the verifier could not inspect the requested response field, report
-  the successful observations and mark the field's value unverified.
-  Preserve failed checks in the report. For draft PRs follow the
-  [draft verification protocol](../master-of-puppets/references/protocol.md#draft-verification).
+- **Verification:** PR, build, verification, and review workflows are governed by
+  active fleet rules (`rules/fleet.md`) with per-machine overrides
+  (`rules/machine.md`), not hardcoded in skills. Assign any coordinator-level
+  check (such as browser smoke checks) to a fresh verification subagent with
+  exact criteria, target, and permitted actions, using the machine or project's
+  verifier preference. Check that the evidence establishes each requested result
+  before relaying it, and preserve failed checks in the report. See
+  [Independent verification](../master-of-puppets/references/protocol.md#independent-verification).
 - **Where new work goes**, in this order:
   1. Find the owner with `who --text` or `roster`. When a domain has a
      [Goal worker](#goal-protocol), route new domain investigations to the
@@ -481,44 +477,19 @@ that goal and standing duties would interrupt the goal or wait behind it.
    owners prepare, test and repair independent changes in parallel. Send
    `PAUSE` when work would conflict with a changing dependency or an explicit
    hold. Give the owner the reason and the condition for resuming.
-2. **Verify drafts when required by the user or project.** For these reviews,
-   the owner completes local validation, opens or
-   updates the draft, and sends the evidence with
-   `VERIFY REQUEST — <member> — <PR URL> — head <sha> — stream <slug> todo <id>`.
-   Confirm the owner, PR, intended base and current head. Read
-   `coordinator.py stream todo show --name <slug> --id <id>`. If this PR
-   already passed and the changes stay within the verified requirements,
-   keep the recorded verdict and its SHA. The owner continues under that
-   verdict, including after a base sync that preserves the reviewed changes.
-   Otherwise, match any pending review by PR, head and scope. If a new review
-   is needed, assign **one fresh read-only verification subagent** to inspect the
-   PR in the owner's worktree when accessible. Pass its path, the base and
-   head commits, the structured task and validation evidence. If the host delivers background
-   results, dispatch independent reviews asynchronously and record the review
-   handle and SHA on the existing todo. Continue triage while the review runs.
-   Follow the [draft verification
-   protocol](../master-of-puppets/references/protocol.md#draft-verification).
-3. **Record and send the outcome.** Use `coordinator.py stream todo verify
-   --name <slug> --id <id> --status passed|failed --pr <n> --sha <sha>
-   --note "<summary>"` for the head the verifier examined. Check that head
-   before sending a pass. If the draft changed during verification, ask the
-   owner to validate and request verification on the new head.
-   - For gaps, including missing required approval, record `failed` and send
-     `VERIFY FAILED — #<n> — <gaps>`. The owner corrects the draft, validates
-     the changes and requests a fresh verification.
-   - For a passing ordinary PR targeting the configured base branch, record
-     `passed` and send
-     `VERIFIED — #<n> — ready for <hosted reviewer> and normal auto-merge. Validate and push in-scope fixes under this verdict. Request verification again if the work goes beyond the agreed requirements`.
-     If your setup uses CodeRabbit, see [the reviewer guidance](../master-of-puppets/references/coderabbit.md).
-   - If the user, branch protection or project requires manual approval,
-     report the verdict and keep auto-merge off until the gate is satisfied.
-4. **Leave delivery with the owner until MERGED.** The owner marks
-   the draft Ready, addresses hosted review, CI and merge conflicts, and
-   enables normal auto-merge. Routine pushes within the verified requirements
-   carry that verification forward. Only a substantive scope or behavior
-   change beyond those requirements returns to step 2. Keep PAUSE and the
-   separate approval path in force when applicable.
-5. **On MERGED**, confirm with `coordinator.py pr <n>`, then `note` the merge
+2. **Enforce active workflow rules.** Exact build, verification, push, PR, CI,
+   and review ordering is defined in the fleet rulebook (`rules/fleet.md`) with
+   per-machine overrides (`rules/machine.md`). Owners execute local validation
+   and independent read-only verification (`delegate_task`) themselves under
+   those rules. If a member violates an active workflow rule or asks the
+   coordinator to run `verify_pr`, enforce the active rule directly.
+3. **Leave delivery with the owner until MERGED.** The owner handles hosted
+   review, CI, and merge conflicts, and enables normal auto-merge once all
+   applicable workflow gates pass. Routine in-scope fixes carry verification
+   forward; a substantive scope or behavior change requires fresh independent
+   verification per the active workflow rule. Keep PAUSE and any separate
+   approval gates (migrations, infra, flags, explicit holds) in force.
+4. **On MERGED**, confirm with `coordinator.py pr <n>`, then `note` the merge
    SHA. For each production-shipping PR, match the owner's explicit
    `DEPLOY REQUEST` to the PR URL and merge SHA. If it is missing or
    incomplete, ask the owner for the request or missing fields in the same
