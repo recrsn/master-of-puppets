@@ -13,8 +13,8 @@ choose one of the supported actions, and executes it deterministically.
 3. **Work item from Master (`route_work`)** → route to the matching active WS / Goal per `ROUTING.md` and live puppet state (bounce to Master if unroutable or parked).
 4. **Goal / WS / Scout launch op (`launch_thread`)** → directly start the thread (`t3 thread start` locally, or linked `t3_thread_launch` via MCP), register the new puppet and its topics in live state, and notify Master so `ROUTING.md` stays up to date.
 5. **Scout alert (`scout_alert`)** → send to the owning standing workstream (`ws`) — do not route production incidents or scout alerts to active `goal` threads unless the goal is explicitly in its post-deploy monitoring phase and the alert directly concerns its monitored rollout; also notify Master for high severity (`P0` or per `ROUTING.md`) or when no active owner exists.
-6. **PR ready by WS / Goal (`verify_pr`)** → start the configured verifier subagent (`T3.agent` with full repo/PR access and your configured provider/model) and return the verdict and findings to the requesting Goal / WS.
-7. **Deploy request & deployment watch (`deployment_watch`)** → route deploy watches to an active watcher scout configured in `ROUTING.md` / roster; notify Master for deploy requests (release decision/approval) or when no active watcher scout is available.
+6. **Deploy request & deployment watch (`deployment_watch`)** → route deploy watches to an active watcher scout configured in `ROUTING.md` / roster; notify Master (or Vector) for deploy requests (release decision/approval) or when no active watcher scout is available.
+*(PR verification is handled directly by puppets via read-only `delegate_task`, not by the coordinator workflow.)*
 
 Governance stays a **passive auditor**: the coordinator refuses any delivery to `governor`.
 
@@ -86,7 +86,6 @@ Send a plain message from any local thread (Master, WS, Goal, or Scout):
 ```sh
 coord="$HOME/.t3/workflows/mop/coord.py"
 python3 -I "$coord" send "Blocked on API key rotation for staging — need approval."
-python3 -I "$coord" send "PR ready for verification" --pr-url https://github.com/owner/repo/pull/42
 ```
 
 Add, update, park, or remove puppets in live coordinator state (updates take

@@ -6,7 +6,6 @@ import {
   buildDecisionPrompt,
   buildVectorAlertIntakePayload,
   buildVectorWebhookDecisionMessage,
-  buildVerifierPrompt,
   compactRulesMarkdown,
   emptyState,
   formatVectorResolution,
@@ -279,41 +278,24 @@ test("case 4: scout alert sends to WS and notifies master on high severity or mi
   );
 });
 
-test("case 5: verify_pr validates https PR URL and resolves requester thread", () => {
+test("verify_pr is removed; coordinator rejects verify_pr and directs puppets to use delegate_task", () => {
   const { config, state } = fixture();
-  const plan = planExecution(
-    config,
-    state,
-    {
-      from: "billing",
-      message: "PR ready for review",
-      pr: { url: "https://github.com/owner/repo/pull/99", head: "abc123", base: "main" },
-    },
-    {
-      action: "verify_pr",
-      prUrl: "https://github.com/owner/repo/pull/99",
-      summary: "Verify invoice rounding fix",
-    },
-  );
-  assert.equal(plan.kind, "verify_pr");
-  assert.equal(plan.requester.thread, "thread-billing");
-  assert.equal(plan.requester.environment, "env-linux");
-
-  const verifierPrompt = buildVerifierPrompt(validateConfig(config), plan.verify);
-  assert.match(verifierPrompt, /Check tests and edge cases/);
-  assert.match(verifierPrompt, /owner\/repo\/pull\/99/);
-  assert.match(verifierPrompt, /approval-gated external MCP connectors/);
-
   assert.throws(
     () =>
       planExecution(
         config,
         state,
-        { from: "billing", message: "PR ready" },
-        { action: "verify_pr", prUrl: "http://insecure.example/pr/1" },
+        { from: "billing", message: "PR ready for review" },
+        { action: "verify_pr", prUrl: "https://github.com/owner/repo/pull/99" },
       ),
-    /https PR URL/,
+    /Unsupported decision action: verify_pr/,
   );
+  const prompt = buildDecisionPrompt(config, state, { from: "billing", message: "VERIFY REQUEST" });
+  assert.match(prompt, /Coordinator no longer runs verify_pr/);
+  assert.match(prompt, /independent read-only delegate_task/);
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.doesNotMatch(src, /"verify_pr"/);
+  assert.doesNotMatch(src, /agent\("verify"/);
 });
 
 test("case 6: deployment_watch routes to active watcher scout or escalates to master", () => {
@@ -470,7 +452,7 @@ test("local environment sentinels and local host ID normalize to undefined; targ
   assert.equal(watchParkedByThread.kind, "escalate_master");
   assert.match(watchParkedByThread.deliveries[0].text, /parked/);
 
-  // launch_thread and verify_pr strip "local" and matching cfg.environment
+  // launch_thread strips "local" and matching cfg.environment
   const launchLocal = planExecution(
     config,
     state,
@@ -484,19 +466,6 @@ test("local environment sentinels and local host ID normalize to undefined; targ
     },
   );
   assert.equal(launchLocal.launch.environment, undefined);
-
-  const verifyLocal = planExecution(
-    config,
-    state,
-    { from: "ui", fromThread: "thread-ui", fromEnvironment: "env-self", message: "Verify PR" },
-    {
-      action: "verify_pr",
-      prUrl: "https://github.com/owner/repo/pull/101",
-      requesterEnvironment: "local",
-      summary: "Verify PR",
-    },
-  );
-  assert.equal(verifyLocal.requester.environment, undefined);
 
   // upsert_puppet never persists "local"
   const upserted = mutateState(config, state, {
@@ -654,41 +623,8 @@ test("decisionModel defaults bound concurrency and timeout; coordinator.ts pools
   assert.match(src, /cfg\.master\.environment \?\? item\.environment/);
   assert.match(src, /const isMaster = isMasterDestination\(cfg, msg\) \|\| isMasterDestination\(currentCfg, msg\);/);
   assert.match(src, /const targetThread = isMaster \? currentCfg\.master\.thread : msg\.thread;/);
-  assert.match(src, /agent\("verify",\s*\{\s*project:\s*cfg\.verifier\.project,/);
   assert.match(src, /const clientRequestId = msg\.clientRequestId \|\| "coord-" \+ runId \+ "-" \+ label \+ "-" \+ i;/);
   assert.match(src, /clientRequestId:\s*"coord-" \+ run\.id \+ "-" \+ i,/);
-});
-
-test("verify_pr always uses registered cfg.verifier.project even when decision or puppet supplies a worktree path", () => {
-  const { config, state } = fixture();
-  const withWorktreePuppet = mutateState(config, state, {
-    kind: "upsert_puppet",
-    name: "wt-worker",
-    thread: "thread-wt",
-    role: "ws",
-    project: "/example/.t3/worktrees/repo/feat-branch",
-  }).state;
-  const plan = planExecution(
-    config,
-    withWorktreePuppet,
-    {
-      from: "wt-worker",
-      message: "Verify PR",
-      pr: {
-        url: "https://github.com/owner/repo/pull/202",
-        project: "/example/.t3/worktrees/repo/feat-branch",
-      },
-    },
-    {
-      action: "verify_pr",
-      prUrl: "https://github.com/owner/repo/pull/202",
-      project: "/example/.t3/worktrees/repo/feat-branch",
-      summary: "Verify PR",
-    },
-  );
-  assert.equal(plan.kind, "verify_pr");
-  assert.equal(plan.verify.project, "/example/repo");
-  assert.equal(plan.verify.worktree, "/example/.t3/worktrees/repo/feat-branch");
 });
 
 test("compactRulesMarkdown extracts active rules, skips retired ones, and keeps newest on truncation", () => {
@@ -865,43 +801,6 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   assert.match(directPrompt, /never call t3_submit_output in parallel with t3_thread_send/);
   assert.match(directPrompt, /## Master route/);
   assert.match(directPrompt, /## Forbidden governor thread \(NEVER message\)/);
-
-  // Verifier prompt instructs direct execution without spawning async delegate_task
-  const vPrompt = buildVerifierPrompt(config, {
-    prUrl: "https://github.com/owner/repo/pull/42",
-    summary: "Check PR",
-  });
-  assert.match(vPrompt, /Perform the verification directly yourself in this turn/);
-  assert.match(vPrompt, /do not spawn an async delegate_task/);
-  // verify_pr ignores hallucinated remote requesterEnvironment for local registered puppets or local incoming threads
-  const localPuppetVerify = planExecution(
-    config,
-    state,
-    { from: "ui", fromThread: "thread-ui", message: "Verify PR #99" },
-    {
-      action: "verify_pr",
-      prUrl: "https://github.com/owner/repo/pull/99",
-      requesterThread: "thread-ui",
-      requesterEnvironment: "env-master",
-      summary: "Verify PR #99",
-    },
-  );
-  assert.equal(localPuppetVerify.requester.thread, "thread-ui");
-  assert.equal(localPuppetVerify.requester.environment, undefined);
-
-  const localAdHocVerify = planExecution(
-    config,
-    state,
-    { from: "adhoc", fromThread: "thread-adhoc", message: "Verify PR #100" },
-    {
-      action: "verify_pr",
-      prUrl: "https://github.com/owner/repo/pull/100",
-      requesterEnvironment: "env-master",
-      summary: "Verify PR #100",
-    },
-  );
-  assert.equal(localAdHocVerify.requester.thread, "thread-adhoc");
-  assert.equal(localAdHocVerify.requester.environment, undefined);
 
   // update_puppet accepts targetPuppet / targetThread / targetEnvironment aliases
   const removeByTarget = planExecution(

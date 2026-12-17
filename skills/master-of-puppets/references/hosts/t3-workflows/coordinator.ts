@@ -10,7 +10,6 @@ import {
   buildDecisionPrompt,
   buildVectorAlertIntakePayload,
   buildVectorWebhookDecisionMessage,
-  buildVerifierPrompt,
   emptyState,
   formatVectorResolution,
   isMasterDestination,
@@ -420,7 +419,6 @@ const decisionSchema = Schema.Struct({
     "route_work",
     "launch_thread",
     "scout_alert",
-    "verify_pr",
     "deployment_watch",
     "update_puppet",
     "noop",
@@ -838,52 +836,6 @@ const mainWorkflow = workflow(
         run.id,
       );
       return { status: "launched", puppet: plan.launch.puppetName, ...updated };
-    }
-
-    if (plan.kind === "verify_pr") {
-      const verdict = yield* within(
-        name + "-verifiers",
-        { limit: cfg.verifier.limit },
-        agent("verify", {
-          project: cfg.verifier.project,
-          ...modelSpec(cfg.verifier),
-          runtimeMode: cfg.verifier.runtimeMode,
-          timeout: cfg.verifier.timeout,
-          brief: buildVerifierPrompt(cfg, plan.verify),
-          returns: Schema.Struct({
-            pass: Schema.Boolean,
-            summary: Schema.String,
-            findings: Schema.Array(Schema.String),
-          }),
-        }),
-      );
-      const bullets = verdict.value.findings.length
-        ? "\n" + verdict.value.findings.map((f) => "- " + f).join("\n")
-        : "";
-      yield* deliver(
-        cfg,
-        "verdict",
-        [
-          {
-            ...plan.requester,
-            label: "pr-verdict",
-            text:
-              "[Coordinator PR verification " +
-              (verdict.value.pass ? "PASSED" : "FAILED") +
-              " for " +
-              plan.verify.prUrl +
-              "] " +
-              verdict.value.summary +
-              bullets,
-          },
-        ],
-        run.id,
-      );
-      return {
-        status: verdict.value.pass ? "passed" : "failed",
-        prUrl: plan.verify.prUrl,
-        findings: verdict.value.findings.length,
-      };
     }
 
     const counts = yield* deliver(cfg, plan.kind, plan.deliveries, run.id);

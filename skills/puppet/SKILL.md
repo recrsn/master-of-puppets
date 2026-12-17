@@ -33,10 +33,17 @@ question in this thread even when the answer is “still waiting.”
 
 **Find your host first** ([hosts/README.md](../master-of-puppets/references/hosts/README.md)),
 then read only your host's guide.
-On T3 workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), send reports,
-blockers, PR verification requests, and task requests via
-`python3 -I ~/.t3/workflows/mop/coord.py send "<message>"` (pass `--pr-url` for
-PR verification). Standing rules live in
+On T3 workflow-coordinator hosts (`~/.t3/workflows/mop/ROUTE.md`), send
+cross-domain routing requests, deploy watches, and task requests via
+`python3 -I ~/.t3/workflows/mop/coord.py send "<message>"`.
+**PR verification (`delegate_task`):** Do **not** send `VERIFY REQUEST` to the
+coordinator workflow. Before marking a PR ready or arming auto-merge, launch an
+independent read-only verification `delegate_task` against the PR's exact head
+SHA (inspecting diff, checks, and requirements without modifying files,
+pushing, commenting, or merging). If it finds issues, fix them and start a
+fresh `delegate_task` for re-verification (never `t3_thread_send` to an old
+delegate).
+Standing rules live in
 `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
 (`node .../scripts/rules.ts list`).
 
