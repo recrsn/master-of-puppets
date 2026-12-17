@@ -303,7 +303,7 @@ export function mutateState(config, state, op, now = Date.now()) {
   throw new Error("Unknown state operation: " + kind);
 }
 
-// Compact Markdown rulebook text (rules/fleet.md, rules/machine.md) into concise
+// Compact Markdown rulebook text (rules/FLEET.md, rules/machine.md) into concise
 // active-rule bullets so Haiku sees every standing rule without metadata bloat.
 export function compactRulesMarkdown(raw, maxChars = 24000) {
   if (typeof raw !== "string" || !raw.trim()) return "";

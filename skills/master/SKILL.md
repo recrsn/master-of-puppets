@@ -32,7 +32,7 @@ then read only your host's guide. Standing rules live in
 2. Read the active fleet and machine rules (`node .../scripts/rules.ts list`,
    or read `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`).
    Follow every hard approval gate and reporting rule recorded there. When the
-   user issues a new standing directive, persist it first in `rules/fleet.md` or
+   user issues a new standing directive, persist it first in `rules/FLEET.md` or
    `rules/machine.md` (`rules.ts add`) and include `[Rule <id>]` in any
    broadcast so standing rules never live only in chat context.
 3. After a handoff, reconcile open request IDs and pending approvals with
@@ -128,7 +128,7 @@ user-decision items a coordinator missed).
      and topics in live state, and notifies you to update `ROUTING.md`).
   4. **Handle escalations and deploy decisions.** Standing-rule violations and
      questions already settled by `ROUTING.md` or live standing rulebooks
-     (`rules/fleet.md`, `rules/machine.md`) are enforced directly by the
+     (`rules/FLEET.md`, `rules/machine.md`) are enforced directly by the
      coordinator (`enforce_rule`) without waking you. You receive genuine
      `escalate_master` blockers/decisions, `P0` / high-severity or unowned
      `scout_alert`s, and `deployment_watch` deploy requests (release

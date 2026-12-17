@@ -14,7 +14,7 @@ On workflow-coordinator hosts:
   with `coord.py state`, `coord.py puppet upsert|park|unpark|remove`, and
   `coord.py rule add|remove`.
 - Master maintains `~/.t3/workflows/mop/ROUTING.md`, which the decision model
-  reads live on every run alongside active standing rulebooks (`rules/fleet.md`,
+  reads live on every run alongside active standing rulebooks (`rules/FLEET.md`,
   `rules/machine.md`, or configured `rulesFiles`) to choose one action:
   `enforce_rule`, `escalate_master`, `route_work`, `launch_thread`,
   `scout_alert`, `deployment_watch`, `update_puppet`, or `noop`.

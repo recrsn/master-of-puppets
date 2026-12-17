@@ -46,9 +46,12 @@ function readRulesMarkdown(cfg) {
   const stateDir =
     process.env.MOP_STATE_DIR ||
     (existsSync(defaultDir) ? defaultDir : process.env.MACHINE_LEASE_DIR || legacyDir);
+  const fleetPath = existsSync(join(stateDir, "rules", "FLEET.md"))
+    ? join(stateDir, "rules", "FLEET.md")
+    : join(stateDir, "rules", "fleet.md");
   const paths = Array.isArray(cfg.rulesFiles)
     ? cfg.rulesFiles
-    : [join(stateDir, "rules", "fleet.md"), join(stateDir, "rules", "machine.md")];
+    : [fleetPath, join(stateDir, "rules", "machine.md")];
   const chunks = [];
   for (const p of paths) {
     if (p && existsSync(p)) {

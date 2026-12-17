@@ -38,7 +38,7 @@ follow [`../coordinator/SKILL.md`](../coordinator/SKILL.md).
 
 State lives in `$MOP_STATE_DIR` (default `~/.local/state/master-of-puppets`).
 
-- `scripts/rules.ts` — manage Markdown standing rules (`rules/fleet.md`, `rules/machine.md`)
+- `scripts/rules.ts` — manage Markdown standing rules (`rules/FLEET.md`, `rules/machine.md`)
 - `scripts/memory.ts` — manage durable notes and checkpoints (`notes/`)
 - `scripts/install.py`, `scripts/verify_install.py` — skill sync, state-dir migration, workflow deployment, and SHA verification
 - `references/hosts/t3-workflows/` — stateless T3 workflow coordinator (`coordinator.ts`, `mop/core.ts`, `mop/coord.py`)

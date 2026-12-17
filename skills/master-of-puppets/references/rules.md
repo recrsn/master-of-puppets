@@ -37,7 +37,7 @@ member to cross those limits.
 
 Exact PR, build, verification, push, CI, and hosted-review workflows are **not**
 hardcoded in skills — follow the active fleet-wide workflow rules in
-`rules/fleet.md` with per-machine overrides in `rules/machine.md`.
+`rules/FLEET.md` with per-machine overrides in `rules/machine.md`.
 
 1. Run the smallest checks covering the changed behavior and affected
    boundaries, including local E2E when applicable or explicitly required.

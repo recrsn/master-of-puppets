@@ -1,7 +1,9 @@
 #!/usr/bin/env node
-// Slim Markdown rulebook CLI for master-of-puppets ($MOP_STATE_DIR/rules/{fleet,machine}.md).
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+// Slim Markdown rulebook CLI for master-of-puppets ($MOP_STATE_DIR/rules/{FLEET,machine}.md).
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveStateDir } from "./memory.ts";
 
@@ -19,7 +21,16 @@ export interface RuleEntry {
 }
 
 export function rulebookPath(scope: RuleScope, stateDir: string = resolveStateDir()): string {
-  return join(stateDir, "rules", `${scope}.md`);
+  return join(stateDir, "rules", scope === "fleet" ? "FLEET.md" : "machine.md");
+}
+
+function resolveRulebookReadPath(scope: RuleScope, stateDir: string = resolveStateDir()): string {
+  const canonical = rulebookPath(scope, stateDir);
+  if (scope === "fleet" && !existsSync(canonical)) {
+    const legacy = join(stateDir, "rules", "fleet.md");
+    if (existsSync(legacy)) return legacy;
+  }
+  return canonical;
 }
 
 export function parseRulebook(markdown: string, scope: RuleScope): RuleEntry[] {
@@ -66,7 +77,7 @@ export function listRules(
   const scopes: RuleScope[] = scope === "all" ? ["fleet", "machine"] : [scope];
   const out: RuleEntry[] = [];
   for (const s of scopes) {
-    const p = rulebookPath(s, stateDir);
+    const p = resolveRulebookReadPath(s, stateDir);
     if (!existsSync(p)) continue;
     for (const entry of parseRulebook(readFileSync(p, "utf8"), s)) {
       if (opts.includeRetired || entry.status !== "retired") out.push(entry);
@@ -97,9 +108,10 @@ export function addRule(
     throw new Error(`Invalid rule id: ${rule.id}`);
   }
   const p = rulebookPath(rule.scope, stateDir);
+  const readPath = resolveRulebookReadPath(rule.scope, stateDir);
   mkdirSync(join(stateDir, "rules"), { recursive: true });
-  const existing = existsSync(p)
-    ? readFileSync(p, "utf8")
+  const existing = existsSync(readPath)
+    ? readFileSync(readPath, "utf8")
     : `# ${rule.scope === "fleet" ? "Fleet" : "Machine"} Rules\n`;
   if (parseRulebook(existing, rule.scope).some((r) => r.id === rule.id)) {
     throw new Error(`Rule already exists: ${rule.id}`);
@@ -124,7 +136,7 @@ export function retireRule(
   id: string,
   stateDir: string = resolveStateDir(),
 ): boolean {
-  const p = rulebookPath(scope, stateDir);
+  const p = resolveRulebookReadPath(scope, stateDir);
   if (!existsSync(p)) return false;
   const text = readFileSync(p, "utf8");
   const updated = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -152,7 +164,7 @@ export function validateRules(stateDir: string = resolveStateDir()): string[] {
   const errors: string[] = [];
   const seen = new Map<string, RuleScope>();
   for (const scope of ["fleet", "machine"] as RuleScope[]) {
-    const p = rulebookPath(scope, stateDir);
+    const p = resolveRulebookReadPath(scope, stateDir);
     if (!existsSync(p)) continue;
     for (const r of parseRulebook(readFileSync(p, "utf8"), scope)) {
       if (!r.id) errors.push(`${scope}: rule missing id (${r.title})`);
@@ -170,6 +182,51 @@ export function validateRules(stateDir: string = resolveStateDir()): string[] {
   return errors;
 }
 
+export function syncFromHost(opts: {
+  host: string;
+  stateDir?: string;
+  remoteStateDir?: string;
+  includeRouting?: boolean;
+  remoteRoutingPath?: string;
+  localRoutingPath?: string;
+}): string[] {
+  const host = opts.host.trim();
+  if (!/^[a-zA-Z0-9._@-]+$/.test(host)) {
+    throw new Error(`Invalid SSH host: ${host}`);
+  }
+  const stateDir = opts.stateDir ?? resolveStateDir();
+  const remoteStateDir = opts.remoteStateDir ?? "~/.local/state/master-of-puppets";
+  const synced: string[] = [];
+
+  const pullAtomic = (remotePath: string, localPath: string): void => {
+    mkdirSync(dirname(localPath), { recursive: true });
+    const tmp = `${localPath}.${process.pid}.tmp`;
+    try {
+      execFileSync("scp", ["-q", `${host}:${remotePath}`, tmp], { stdio: "inherit" });
+      renameSync(tmp, localPath);
+    } catch (err) {
+      if (existsSync(tmp)) {
+        try {
+          unlinkSync(tmp);
+        } catch {}
+      }
+      throw err;
+    }
+    synced.push(localPath);
+  };
+
+  const localFleet = rulebookPath("fleet", stateDir);
+  pullAtomic(`${remoteStateDir}/rules/FLEET.md`, localFleet);
+
+  if (opts.includeRouting) {
+    const remoteRouting = opts.remoteRoutingPath ?? "~/.t3/workflows/mop/ROUTING.md";
+    const localRouting =
+      opts.localRoutingPath ?? join(homedir(), ".t3", "workflows", "mop", "ROUTING.md");
+    pullAtomic(remoteRouting, localRouting);
+  }
+  return synced;
+}
+
 function flagValue(args: string[], name: string): string | undefined {
   const idx = args.indexOf(name);
   return idx >= 0 ? args[idx + 1] : undefined;
@@ -178,7 +235,7 @@ function flagValue(args: string[], name: string): string | undefined {
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "-h" || cmd === "--help") {
-    console.log("Usage: node rules.ts <list|add|retire|validate> [options]");
+    console.log("Usage: node rules.ts <list|add|retire|validate|sync> [options]");
     return;
   }
   if (cmd === "list") {
@@ -233,6 +290,19 @@ function main(argv: string[]): void {
       return;
     }
     console.log("ok");
+    return;
+  }
+  if (cmd === "sync") {
+    const host = flagValue(rest, "--from");
+    if (!host) throw new Error("sync requires --from <ssh-host>");
+    const synced = syncFromHost({
+      host,
+      remoteStateDir: flagValue(rest, "--remote-state-dir"),
+      includeRouting: rest.includes("--routing"),
+      remoteRoutingPath: flagValue(rest, "--remote-routing"),
+      localRoutingPath: flagValue(rest, "--local-routing"),
+    });
+    for (const p of synced) console.log(`synced ${p}`);
     return;
   }
   throw new Error(`Unknown command: ${cmd}`);

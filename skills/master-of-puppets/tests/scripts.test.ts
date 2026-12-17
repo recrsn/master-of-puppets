@@ -10,7 +10,7 @@ import {
   listNotes,
   setNote,
 } from "../scripts/memory.ts";
-import { addRule, listRules, retireRule, validateRules } from "../scripts/rules.ts";
+import { addRule, listRules, retireRule, rulebookPath, validateRules } from "../scripts/rules.ts";
 
 test("memory.ts reads, writes, appends, lists, and deletes notes with key validation", () => {
   const dir = mkdtempSync(join(tmpdir(), "mop-mem-"));
@@ -60,6 +60,7 @@ test("rules.ts adds, lists, retires, and validates fleet and machine Markdown ru
       dir,
     );
 
+    assert.equal(rulebookPath("fleet", dir), join(dir, "rules", "FLEET.md"));
     assert.deepEqual(validateRules(dir), []);
     assert.equal(listRules("all", { stateDir: dir }).length, 2);
     assert.throws(
@@ -74,6 +75,7 @@ test("rules.ts adds, lists, retires, and validates fleet and machine Markdown ru
     assert.equal(retireRule("fleet", "r-trace-root-cause", dir), true);
     assert.equal(listRules("fleet", { stateDir: dir }).length, 0);
     assert.equal(listRules("fleet", { stateDir: dir, includeRetired: true }).length, 1);
+    assert.equal(rulebookPath("fleet", dir), join(dir, "rules", "FLEET.md"));
     assert.deepEqual(validateRules(dir), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -83,7 +83,7 @@ observed peak unless you tell me why the run is smaller.
 ## Independent verification
 
 Exact PR, build, verification, push, CI, and hosted-review ordering is defined
-in the active fleet rulebook (`rules/fleet.md`) with per-machine overrides in
+in the active fleet rulebook (`rules/FLEET.md`) with per-machine overrides in
 `rules/machine.md` — not hardcoded in skills.
 
 When independent verification runs (typically via a fresh read-only

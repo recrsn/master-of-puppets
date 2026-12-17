@@ -39,7 +39,7 @@ cross-domain routing requests, deploy watches, and task requests via
 **Workflow rules (fleet + machine overrides):** Do **not** assume a fixed PR,
 build, verification, or review order from this skill. Read and follow the active
 fleet-wide workflow rules in
-`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/fleet.md`, with
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/FLEET.md`, with
 per-machine overrides in `rules/machine.md` (`node .../scripts/rules.ts list`).
 Do **not** send `VERIFY REQUEST` to the coordinator workflow; run independent
 verification via a fresh read-only `delegate_task` as directed by the active
@@ -154,7 +154,7 @@ Preserve required checks, branch protections and git hooks.
   every new limit or gate against the
   [scope and evidence rule](../master-of-puppets/references/rules.md#scope-and-limits-in-a-change)
   (remove unsupported restrictions and move unrelated policy proposals out of an
-  incident fix). Follow the active fleet workflow rule in `rules/fleet.md` (and
+  incident fix). Follow the active fleet workflow rule in `rules/FLEET.md` (and
   any machine override in `rules/machine.md`) for the required order of local
   checks, independent verification (`delegate_task`), pushing, opening a PR
   (following the repository's PR template when present, e.g.

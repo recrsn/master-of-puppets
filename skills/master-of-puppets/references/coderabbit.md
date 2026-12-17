@@ -6,7 +6,7 @@ For CodeRabbit cloud tasks and Autofix, read
 
 ## Review flow
 
-Follow the active fleet workflow rule (`rules/fleet.md`) and any per-machine
+Follow the active fleet workflow rule (`rules/FLEET.md`) and any per-machine
 override (`rules/machine.md`) for when to open a PR and run hosted review. Never
 hold or return a PR to draft solely because it is waiting on an upstream PR,
 rollout drain, or external dependency — keep it Ready with auto-merge (`--auto`)

@@ -294,7 +294,7 @@ message and prints your host's app route to send it by; send it there.
   repository's CPU-budget commands where available. Include BUILD or E2E lease
   instructions only when that host has leases on.
 - **Verification:** PR, build, verification, and review workflows are governed by
-  active fleet rules (`rules/fleet.md`) with per-machine overrides
+  active fleet rules (`rules/FLEET.md`) with per-machine overrides
   (`rules/machine.md`), not hardcoded in skills. Assign any coordinator-level
   check (such as browser smoke checks) to a fresh verification subagent with
   exact criteria, target, and permitted actions, using the machine or project's
@@ -478,7 +478,7 @@ that goal and standing duties would interrupt the goal or wait behind it.
    `PAUSE` when work would conflict with a changing dependency or an explicit
    hold. Give the owner the reason and the condition for resuming.
 2. **Enforce active workflow rules.** Exact build, verification, push, PR, CI,
-   and review ordering is defined in the fleet rulebook (`rules/fleet.md`) with
+   and review ordering is defined in the fleet rulebook (`rules/FLEET.md`) with
    per-machine overrides (`rules/machine.md`). Owners execute local validation
    and independent read-only verification (`delegate_task`) themselves under
    those rules. If a member violates an active workflow rule or asks the
@@ -644,7 +644,7 @@ handoffs and `WORK REQUEST`, see `../master-of-puppets/references/multi-coordina
 
 The skill keeps standing rules in human-editable Markdown rulebooks under
 `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/` (never in a
-repository and apart from any agent's private memory): `rules/fleet.md`
+repository and apart from any agent's private memory): `rules/FLEET.md`
 (cross-machine standing user directives) and `rules/machine.md` (host-local
 operational rules). Manage them with `node .../scripts/rules.ts`:
 
