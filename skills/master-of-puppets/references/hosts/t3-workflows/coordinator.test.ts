@@ -16,6 +16,7 @@ import {
   normalizeEnvironment,
   outboxKey,
   planExecution,
+  resolveRequesterDestination,
   resolveSenderName,
   validateConfig,
 } from "./mop/core.ts";
@@ -1138,4 +1139,32 @@ test("resolveSenderName canonicalizes raw thread IDs to puppet slugs and helper 
     resolveSenderName(withHelper, { from: "custom-sender", message: "hi" }),
     "custom-sender",
   );
+});
+
+test("resolveRequesterDestination resolves puppet slugs and source fallbacks for vector webhook direct delivery", () => {
+  const { config, state } = fixture();
+  // Puppet slug passed as requesterThread resolves to thread + environment
+  assert.deepEqual(
+    resolveRequesterDestination(config, state, "billing", undefined, undefined),
+    { thread: "thread-billing", environment: "env-linux" },
+  );
+  assert.deepEqual(
+    resolveRequesterDestination(config, state, "ui", undefined, undefined),
+    { thread: "thread-ui" },
+  );
+  // Missing requesterThread falls back to source slug
+  assert.deepEqual(
+    resolveRequesterDestination(config, state, null, undefined, "billing"),
+    { thread: "thread-billing", environment: "env-linux" },
+  );
+  // Raw thread ID preserved and inherits environment from matching puppet if omitted
+  assert.deepEqual(
+    resolveRequesterDestination(config, state, "thread-billing", undefined, undefined),
+    { thread: "thread-billing", environment: "env-linux" },
+  );
+  assert.equal(resolveRequesterDestination(config, state, null, undefined, "unknown-source"), null);
+
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /"resolve-vector-requester"/);
+  assert.match(src, /resolveRequesterDestination\(/);
 });

@@ -11,12 +11,14 @@ the sole surface for human-facing decisions, alerts, and status updates:
 
 - **Puppets (direct decisions & updates):** When Vector MCP is available to a
   puppet, call `record_decision` directly (setting `source` to your canonical
-  puppet slug and `metadata: { requesterThread, requesterEnvironment }`, plus
-  explicit `options`, `links`, and `dedupeKey`). When the human resolves it,
+  puppet slug and `metadata: { requesterThread: $T3CODE_THREAD_ID, requesterEnvironment }` —
+  always use the raw thread ID, never a puppet slug — plus explicit `options`,
+  `links`, and `dedupeKey`). When the human resolves it,
   `mop-<space>-vector-webhook` delivers the verbatim answer straight back to
-  `requesterThread` (`delivered_direct`), avoiding an extra coordinator LLM hop.
-  Use `record_update` directly for non-actionable milestones instead of sending
-  FYI updates through `coord.py send`.
+  `requesterThread` (`delivered_direct`), resolving puppet slugs against
+  coordinator state if a caller accidentally passed one. Use `record_update`
+  directly for non-actionable milestones instead of sending FYI updates through
+  `coord.py send`.
 - **Coordinator workflow (`t3-workflows`):** Never messages the Master thread
   (`fallbackToMaster` defaults to `false`). All human decisions, P0/P1/unowned
   alerts, and milestone updates go to Vector MCP (`record_decision`,

@@ -452,6 +452,31 @@ export function buildDecisionPrompt(
   ].join("\n");
 }
 
+export function resolveRequesterDestination(config, state, requesterThread, requesterEnvironment, source) {
+  const cfg = validateConfig(config);
+  const st = normalizeState(state);
+  const rawThread = typeof requesterThread === "string" ? requesterThread.trim() : "";
+  const rawSource = typeof source === "string" ? source.trim() : "";
+
+  const bySlug = (slug) => {
+    if (!slug || !Object.hasOwn(st.puppets, slug)) return null;
+    const p = st.puppets[slug];
+    if (!p || typeof p.thread !== "string" || !p.thread.trim()) return null;
+    const env = normalizeEnvironment(requesterEnvironment ?? p.environment, cfg.environment);
+    return { thread: p.thread.trim(), ...(env ? { environment: env } : {}) };
+  };
+
+  if (rawThread) {
+    const slugMatch = bySlug(rawThread);
+    if (slugMatch) return slugMatch;
+    const threadMatch = Object.values(st.puppets).find((p) => p?.thread === rawThread);
+    const env = normalizeEnvironment(requesterEnvironment ?? threadMatch?.environment, cfg.environment);
+    return { thread: rawThread, ...(env ? { environment: env } : {}) };
+  }
+
+  return bySlug(rawSource);
+}
+
 export function resolveSenderName(state, incoming) {
   const st = normalizeState(state);
   const rawFrom = typeof incoming?.from === "string" ? incoming.from.trim() : "";

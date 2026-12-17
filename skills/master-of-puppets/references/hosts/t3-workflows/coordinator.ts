@@ -20,6 +20,7 @@ import {
   normalizeState,
   outboxKey,
   planExecution,
+  resolveRequesterDestination,
   validateConfig,
 } from "./mop/core.ts";
 
@@ -1096,33 +1097,44 @@ workflow(
         id: "vector-res-" + dec.itemId,
       }),
     );
-    if (
-      sigStatus === "buffered" &&
-      dec.requesterThread &&
-      dec.requesterThread !== cfg.governor
-    ) {
-      const targetEnv = normalizeEnvironment(dec.requesterEnvironment, cfg.environment);
-      const counts = yield* deliver(
-        cfg,
-        "vector-webhook",
-        [
-          {
-            thread: dec.requesterThread,
-            ...(targetEnv ? { environment: targetEnv } : {}),
-            label: "vector-webhook",
-            text: dec.text,
-          },
-        ],
-        run.id,
+    if (sigStatus === "buffered" && (dec.requesterThread || dec.source)) {
+      const resolved = yield* step(
+        "resolve-vector-requester",
+        json,
+        Effect.gen(function* () {
+          const st = normalizeState(Option.getOrNull(yield* stateEntry.get) ?? emptyState());
+          return resolveRequesterDestination(
+            cfg,
+            st,
+            dec.requesterThread,
+            dec.requesterEnvironment,
+            dec.source,
+          );
+        }),
       );
-      return {
-        status: "delivered_direct",
-        delivery: sigStatus,
-        itemId: dec.itemId,
-        action: dec.action,
-        delivered: counts.delivered,
-        outboxed: counts.outboxed,
-      };
+      if (resolved?.thread && resolved.thread !== cfg.governor) {
+        const counts = yield* deliver(
+          cfg,
+          "vector-webhook",
+          [
+            {
+              thread: resolved.thread,
+              ...(resolved.environment ? { environment: resolved.environment } : {}),
+              label: "vector-webhook",
+              text: dec.text,
+            },
+          ],
+          run.id,
+        );
+        return {
+          status: "delivered_direct",
+          delivery: sigStatus,
+          itemId: dec.itemId,
+          action: dec.action,
+          delivered: counts.delivered,
+          outboxed: counts.outboxed,
+        };
+      }
     }
     return {
       status: "signaled",
