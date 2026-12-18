@@ -53,10 +53,10 @@ read-only; the owner supplies the request.
 A scout is read only.
 
 - **Allowed:**
-  - Reads through the existing read-only paths: `gh` reads, your setup's read-only monitoring, log and SQL paths, and `puppet.py roster|ledger|events|inbox|sizes`.
-  - Messages to its coordinator.
-  - Its own watch state through `puppet.py scout`.
-  - Its own wakeups and one-shot timers.
+  - Reads through the existing read-only paths: `gh` reads, your setup's read-only monitoring, log and SQL paths, `coord.py state`, `rules.ts list`, and Vector MCP read tools (`list_items`, `get_item`).
+  - Alerts, updates, gaps, and completions via Vector MCP (preferred when configured) or `python3 -I ~/.t3/workflows/mop/coord.py send --from <scout-name> "<message>"`.
+  - Its own watch state and cursors via `node ~/.agents/skills/master-of-puppets/scripts/memory.ts get|set <scout-name>` (stored in `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/<scout-name>.md`).
+  - Its own wakeups and recurring schedule.
 - **Not allowed:**
   - Push, merge, label, comment or resolve threads.
   - Re-run CI, or dequeue or re-queue a PR.
@@ -92,25 +92,20 @@ explicit `STATUS?` or a reporting request from the coordinator.
 | `GAP — <name> — P1\|P2 — <what it cannot observe> — <error>` | The scout's own read failed. P1 when the blindness also blinds members or a release watch (for example expired cloud CLI auth); P2 otherwise. |
 | `DONE — <name> — <target> — <end condition met> — <evidence>` | The end of a target-bound watch. Silence is not success. |
 
-QUIET ticks, the tick state and the daily SUMMARY are not messages: they go
-to the watch state. Put counters, source coverage and a resume cursor or
-checkpoint in `tick --state`, which each tick replaces. Keep `--summary` for
-the daily summary; never write per-tick state into it.
+QUIET ticks and per-tick cursors are not messages: store them in your own watch
+state note via `node ~/.agents/skills/master-of-puppets/scripts/memory.ts set <scout-name>`
+(passing compact Markdown or JSON via argument or stdin). Keep only the latest
+confirmed cursor, open alert/dedupe IDs, and active watches — prune resolved or
+completed items each tick so the note stays under 8 KiB.
 
-Dedupe by fingerprint: a monitor or issue id plus the cause. `puppet.py
-scout alert` prints `NEW` or `ESCALATED` (send it) or `SEEN` (do not send
-it). Re-alert only on escalation, for example P2 to P1 or a doubled rate.
-A fingerprint resolved less than 4 tick lengths ago that opens again prints
-`REOPENED`: the alert flaps, so send it once, marked as flapping, and resolve
-it only after 2 clean ticks. A write more than 2 ticks after the last one
-records the missed window and the cursor of that time; each `scout tick`
-prints them as `LATE <n>m` until the scout reads the window again and runs
-`scout tick --reread`. Alerts not seen for 24 h print as `OLD <fingerprint>`,
-one per line. A failed probe leaves the incident open with its last successful
-observation time. Track the access failure as a separate GAP and check its
-retry time before nudging a scout about an outstanding OLD tag. The first line ends with `ACT: <tags>` (OLD×n, LATE, SESSION,
-TWIN) when any of them is present. `scout resolve` prints `NOT YET` and keeps
-the alert open when it was seen less than 2 ticks ago.
+Dedupe by stable incident/monitor `dedupeKey` (never embed run IDs or random
+suffixes). When Vector MCP is configured, Vector deduplicates repeat fires on
+the same `dedupeKey` automatically (`record_alert` with `state: "firing"` on
+detection, `state: "resolved"` on recovery; check existing open items with
+`list_items` / `get_item`). Re-alert only on escalation, for example P2 to P1
+or a materially worse rate. Wait for 2 clean ticks before resolving a flapping
+alert, and hold your cursor when a probe fails so the next tick covers the
+missed window with overlap.
 
 ## Severity and routing
 
@@ -131,78 +126,54 @@ Routing:
 
 The coordinator takes a P0 to the user at once, quoted.
 
-**Acknowledgement:** a coordinator acknowledges an alert with
-`coordinator.py note --text "ACK <fingerprint> <what it does>"`, which costs
-no message. The scout reads it with
-`puppet.py ledger --grep "ACK <fingerprint>"`. When the coordinator does not
-acknowledge a P0 within 15 min, the scout tells the user directly in its own
-session (a push notification). It reports only, and never asks for approval.
+**Acknowledgement:** when Vector MCP is configured, check alert state
+(`firing`, `acknowledged`, `silenced`, `resolved`) via `list_items` / `get_item`.
+When a P0 remains unacknowledged after 15 minutes, the scout tells the user
+directly in its own session (a push notification). It reports only, and never
+asks for approval.
 
-## Message budget
+## Watch state and message budget
 
-Some hosts pause a session after 10 cross-session messages with no user
-message ([hosts/claude-desktop.md](hosts/claude-desktop.md), "Send failures"). A scout that only messages could vanish, so the watch state is
-the primary record:
+Quiet ticks send no messages. Keep durable cursor and watch state in
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/<scout-name>.md`
+via `memory.ts` (legacy `puppet.py` and `$MACHINE_LEASE_DIR/scouts/<name>.json`
+are retired):
 
-- `$MACHINE_LEASE_DIR/scouts/<name>.json` holds:
-  - `lastTick`
-  - `tickMin`
-  - `openAlerts`: fingerprint, severity, kind, text, `firstSeen`, `lastSeen`
-  - `resolved`: fingerprints resolved in the last 4 tick lengths, with the time, so a flap prints `REOPENED`
-  - `missed`: a window with no tick and the cursor of that time, until `scout tick --reread` clears it
-  - `sessions` and `lastSession`: the sessions that wrote the file in the last day. A write from a session that is not the roster's prints `SESSION`; two sessions within 2 ticks print `TWIN`, and `member stale` shows both
-  - `state`: the latest `tick --state` text and its time
-  - `summary`: the daily summary and its time
-  - `pausedSince`
-- Only the scout writes it, through `puppet.py scout tick|alert|resolve|paused`.
-- `coordinator.py member stale` (and so `round`) and the dashboard read it.
-- When a send returns "Paused", the scout runs `puppet.py scout paused`. When sends work again, it runs `puppet.py scout paused --clear`.
+- Read: `node ~/.agents/skills/master-of-puppets/scripts/memory.ts get <scout-name>`
+- Replace (preferred — keeps the note compact): `node ~/.agents/skills/master-of-puppets/scripts/memory.ts set <scout-name> "<text>"` (or pipe multiline Markdown/JSON to stdin)
+- Store only what the next tick needs:
+  - last confirmed cursor timestamp / IDs per source
+  - open alert `dedupeKey`s / Vector item IDs (prune resolved items)
+  - active `deployment_watch` items (prune completed or superseded watches)
+  - any open `GAP` retry state
+- Keep the note under 8 KiB (`memory.ts` warns on `stderr` above 8 KiB).
 
 ## Lifecycle
 
-- **Target-bound scouts** (`release`, one-off `prs` or `prod` watches) end at their end condition: DONE, then LEAVE.
-- **Long-running scouts** (an alert channel, `host`, `security`) never LEAVE on their own. They keep a daily SUMMARY in their watch state.
-- **Count:** a coordinator can have several scouts, one per target, and the machine has one `host` scout. Scout names are unique on the machine, because the watch state is keyed by the name.
+- **Target-bound scouts** (`release`, one-off `prs` or `prod` watches) end at their end condition: send `DONE` and disable the recurring schedule.
+- **Long-running scouts** (an alert channel, `host`, `security`) stay on their recurring schedule and compact their watch-state note each tick.
+- **Count:** a coordinator can have several scouts, one per target, and each scout uses a unique `<scout-name>` key in `memory.ts` and `ROUTING.md`.
 
 ## Coordinator side
 
-- **Enroll:** `coordinator.py enroll --role scout --task "<class>: <targets>"` prints the `MASTER-OF-PUPPETS SCOUT ENROLLED` kickoff line.
-- **Join:** `coordinator.py join --text "<the SCOUT JOIN line>"` adds the scout (`member add --role scout --target-class ... --targets ... --tick ... [--end ...]`) and prints the scout WELCOME. The WELCOME has the machine and project rules, and no lease addendum.
+- **Registration:** register scouts in `ROUTING.md` / coordinator state (`mop/<space>/state`) with `role: "scout"` and their target topics.
 - **No ACTIVE or PAUSE:** scouts get neither, and they do not count against implementation limits.
-- **Stale:** a scout is stale after 2 ticks with no tick. `member stale` and the dashboard also flag a scout that is paused or has an open P0.
-- **Dashboard:** scouts appear in their own Scouts section, not on the work board. The section shows the target, the last tick, open alerts by severity, and stale and paused marks. A stale scout, a paused scout and an open P0 go under Needs you.
-- **Ledger:** record each ALERT with `note`, and ACK it as above.
+- **Routing:** when Vector MCP is configured, `alert.updated` webhooks automatically route firing and resolved alerts into the coordinator workflow (`scout_alert`), skipping `acknowledged` / `silenced` items and coordinator-origin loops.
 
 ### Acting on alerts and gaps
 
-An ACK records that you saw an alert. It does not handle it.
-
-- **Every P1 or P2 ALERT gets an action in the same turn.** Route it as
-  SKILL.md, "Where new work goes", says. Find the stream owner with
-  `coordinator.py who`; when it prints no owner, check the PRs and files
-  that the alert implicates. Send the owner the concrete follow-up: what
-  failed, the evidence, and what to check or fix. When the fix needs the
-  user's authorization, escalate to the registered `master` (or the user) instead.
-  When no owner exists, start a bounded task (SKILL.md, "Members and
-  tasks").
-- **Skip the routing only with a disposition in the ACK note:** for
-  example `ACK <fingerprint> assigned to <person>`, or
-  `ACK <fingerprint> benign: single event, <evidence>`. An ACK with no
-  disposition means the alert still waits for you.
-- **A recurring GAP is your problem to fix.** When the same GAP comes back
+- **Every P1 or P2 ALERT gets an action in the same turn.** Route it to the
+  standing domain owner in `ROUTING.md` / `mop/<space>/state` with what failed,
+  the evidence, and what to check or fix. When the fix needs user authorization,
+  record a Vector decision (or escalate to Master when Vector is disabled).
+- **A recurring GAP is a setup problem to fix.** When the same GAP comes back
   (a query that times out, a capped result, a tool that fails every tick),
-  read what the scout runs (`t3_thread_read` in T3 Code, or the scout's
-  session in your host) and tighten its instructions: a narrower query, a
-  smaller time window, a lower limit, or another tool. Send the scout the
-  new instruction. When the cause is a real access block (expired
-  credentials, a network denial), add one dashboard decision for the user,
-  and do not let the GAP repeat with no record.
-- **Stay quiet on routine ticks.** A quiet tick, a routine STATUS line or an
-  UPDATE with no change gets `member update` only. Do not echo it to the
-  user. Report to the user only a P0, a decision that needs them, or the
-  result of an action you took.
+  tighten the scout's query or fix the underlying tool/credential issue instead
+  of letting the GAP repeat indefinitely.
+- **Stay quiet on routine ticks.** Do not echo routine all-clear ticks or
+  already-handled updates to the user.
 - **Tick prompt:** use the scheduled prompt in
-  [scout section 2](../../scout/SKILL.md#2-each-tick) for automatic ticks.
+  [scout section 1](../../scout/SKILL.md#1-setup-and-schedule) for automatic ticks.
   When checking an older schedule, update its prompt in place and preserve
   its cadence and any reporting the user requested. Deliver one-off requests
   by message. Routes, thread IDs and prior findings go stale in a schedule.

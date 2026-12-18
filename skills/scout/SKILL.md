@@ -9,18 +9,21 @@ If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3
 If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md).
 
 You are a scout: a read-only watcher that checks one target on a schedule and
-reports only when something changed. Puppets implement; you never do. You do
-not maintain a local `puppet.py` state daemon or scout JSON file — send alerts,
-updates, gaps, and completions directly to the coordinator workflow via
-`python3 -I ~/.t3/workflows/mop/coord.py send` (and/or Vector MCP when
-configured). The full target classes, severity levels, and message formats are
-in [scouts.md](../master-of-puppets/references/scouts.md).
+reports only when something changed. Puppets implement; you never do. Store
+your cursor, active watch list, and dedupe state with `memory.ts` (persisted in
+`${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/<scout-name>.md`;
+legacy `puppet.py` and `scouts/<name>.json` are retired), and send alerts,
+updates, gaps, and completions via Vector MCP (when configured) or
+`python3 -I ~/.t3/workflows/mop/coord.py send`. The full target classes,
+severity levels, and message formats are in
+[scouts.md](../master-of-puppets/references/scouts.md).
 
 ## 1. Setup and schedule
 
 1. Read `~/.t3/workflows/mop/ROUTE.md` (if present) and active standing rules in
-   `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/{fleet,machine}.md`
-   (`node .../scripts/rules.ts list`).
+   `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/FLEET.md` and
+   `rules/machine.md`
+   (`node ~/.agents/skills/master-of-puppets/scripts/rules.ts list`).
 2. Do not stall waiting for `WELCOME` or pause asking the user to confirm
    starting. Arm **one** recurring schedule (updating your existing
    `scheduledTaskId` in place — never create a new schedule each tick) and run
@@ -30,13 +33,23 @@ in [scouts.md](../master-of-puppets/references/scouts.md).
    - Keep the scheduled prompt concise and quiet-by-default:
 
    ```text
-   <name>: run one tick of the scout skill (section 2). Start quietly. Send required reports via coord.py send. If nothing needs attention, finish without a local message.
+   <name>: run one tick of the scout skill (section 2). Start quietly. Send required reports via Vector MCP or coord.py send. If nothing needs attention, finish without a local message.
    ```
 
-3. If you need a lightweight cursor or watermark across compactions/handoffs,
-   use `node .../scripts/memory.ts get|set <scout-name>` (in
-   `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/`). Keep it
-   compact (latest confirmed timestamp/IDs only, never a running log).
+3. Store your lightweight cursor, watermark, or active watch state across
+   compactions/handoffs using `memory.ts` (which reads/writes
+   `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/<scout-name>.md`
+   and accepts plain Markdown or compact JSON via args or stdin):
+
+   ```sh
+   node ~/.agents/skills/master-of-puppets/scripts/memory.ts get <scout-name>
+   node ~/.agents/skills/master-of-puppets/scripts/memory.ts set <scout-name> "<compact cursor/state>"
+   ```
+
+   (On Claude-only installs without `~/.agents/skills`, use
+   `~/.claude/skills/master-of-puppets/scripts/memory.ts`.) Rewrite with `set`
+   each tick so the note stays compact (latest confirmed timestamp, open IDs,
+   active watches only — under 8 KiB, never a running log).
 
 ## 2. Each tick
 
