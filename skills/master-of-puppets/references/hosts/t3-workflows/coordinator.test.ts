@@ -786,6 +786,8 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   assert.equal(relayCfg.fallbackDecisionModel.timeout, "3 minutes");
   assert.match(src, /agent\("decide-fallback"/);
   assert.match(src, /agent\("decide-retry"/);
+  assert.match(src, /Effect\.catch\(/);
+  assert.doesNotMatch(src, /Effect\.catchAll\b/);
   assert.match(src, /const relaySpec = currentCfg\.relayModel \?\? currentCfg\.decisionModel/);
 
   // Decision prompt includes direct-send instructions, Master route, forbidden governor, and runId

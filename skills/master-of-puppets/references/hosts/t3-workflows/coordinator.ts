@@ -531,7 +531,7 @@ const mainWorkflow = workflow(
       returns: decisionSchema,
     });
     const decideEffect = cfg.fallbackDecisionModel
-      ? Effect.catchAll(primaryDecide, () =>
+      ? Effect.catch(primaryDecide, () =>
           agent("decide-fallback", {
             project: cfg.project,
             ...modelSpec(cfg.fallbackDecisionModel),
@@ -541,7 +541,7 @@ const mainWorkflow = workflow(
             returns: decisionSchema,
           }),
         )
-      : Effect.catchAll(primaryDecide, () =>
+      : Effect.catch(primaryDecide, () =>
           agent("decide-retry", {
             project: cfg.project,
             ...modelSpec(cfg.decisionModel),
