@@ -31,8 +31,9 @@ test("memory.ts reads, writes, appends, lists, and deletes notes with key valida
     assert.ok(big.bytes > 8192);
 
     const scriptPath = fileURLToPath(new URL("../scripts/memory.ts", import.meta.url));
-    const setRes = spawnSync(process.execPath, [scriptPath, "set", "oversized", "y".repeat(9000)], {
+    const setRes = spawnSync(process.execPath, [scriptPath, "set", "oversized"], {
       env: { ...process.env, MOP_STATE_DIR: dir },
+      input: "y".repeat(9000),
       encoding: "utf8",
     });
     assert.equal(setRes.status, 0);
