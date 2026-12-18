@@ -512,7 +512,7 @@ const mainWorkflow = workflow(
     const decideTimeout =
       cfg.decisionModel?.timeout && cfg.decisionModel.timeout !== "2 minutes"
         ? cfg.decisionModel.timeout
-        : "5 minutes";
+        : "8 minutes";
     const decideBrief = buildDecisionPrompt(
       cfg,
       state,
@@ -541,7 +541,16 @@ const mainWorkflow = workflow(
             returns: decisionSchema,
           }),
         )
-      : primaryDecide;
+      : Effect.catchAll(primaryDecide, () =>
+          agent("decide-retry", {
+            project: cfg.project,
+            ...modelSpec(cfg.decisionModel),
+            runtimeMode: "full-access",
+            timeout: decideTimeout,
+            brief: decideBrief,
+            returns: decisionSchema,
+          }),
+        );
     const decision = yield* within(name + "-deciders", { limit: decideLimit }, decideEffect);
 
     const directDeliveries = decision.value.deliveries;

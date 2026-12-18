@@ -605,7 +605,7 @@ test("decisionModel defaults bound concurrency and timeout; coordinator.ts pools
     master: "master-thread",
   });
   assert.equal(defaultCfg.decisionModel.limit, 4);
-  assert.equal(defaultCfg.decisionModel.timeout, "5 minutes");
+  assert.equal(defaultCfg.decisionModel.timeout, "8 minutes");
 
   const customCfg = validateConfig({
     space: "demo",
@@ -785,6 +785,7 @@ test("route_work suppresses self-loops and decision prompt routes FYI notices to
   assert.equal(relayCfg.fallbackDecisionModel.model, "gpt-6.2-sol");
   assert.equal(relayCfg.fallbackDecisionModel.timeout, "3 minutes");
   assert.match(src, /agent\("decide-fallback"/);
+  assert.match(src, /agent\("decide-retry"/);
   assert.match(src, /const relaySpec = currentCfg\.relayModel \?\? currentCfg\.decisionModel/);
 
   // Decision prompt includes direct-send instructions, Master route, forbidden governor, and runId
