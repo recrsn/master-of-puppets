@@ -902,6 +902,8 @@ test("optional vector config, prompt guidance, resolution formatting, and webhoo
   assert.match(promptWithVec, /record_decision/);
   assert.match(promptWithVec, /record_alert/);
   assert.match(promptWithVec, /record_update/);
+  assert.match(promptWithVec, /ALWAYS include the exact Vector `itemId` \(`alt_\.\.\.`\)/);
+  assert.match(promptWithVec, /update_item.*status: "acknowledged".*status: "resolved"/);
   assert.match(promptWithVec, /vectorItemId/);
 
   const { config: nonVec } = fixture();
