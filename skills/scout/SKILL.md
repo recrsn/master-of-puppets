@@ -6,7 +6,7 @@ description: Join a master-of-puppets fleet as a scout, a read-only watcher that
 # Scout
 
 If you use T3 Code, read [host routing](../master-of-puppets/references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
-If your setup uses Vector MCP for human decisions, alerts, and updates, read [vector.md](../master-of-puppets/references/vector.md).
+If your setup uses Vector MCP for human decisions, alerts, updates, or managed scouts (`list_scouts`, `get_scout`, `save_scout`, `track_signal`, `run_scout`), read [vector.md](../master-of-puppets/references/vector.md). When running as a Vector-managed scout, keep your notebook, JSON state, and `track_signal` watches in Vector; when running as a standalone host-scheduled scout, use `memory.ts` below.
 
 You are a scout: a read-only watcher that checks one target on a schedule and
 reports only when something changed. Puppets implement; you never do. Store

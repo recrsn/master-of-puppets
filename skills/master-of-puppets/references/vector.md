@@ -44,6 +44,8 @@ the sole surface for human-facing decisions, alerts, and status updates:
 | Production / operational alert | `record_alert` | Set `dedupeKey` for idempotency and transition `state: "firing"` → `"resolved"` on recovery. |
 | Milestone / deploy / FYI update | `record_update` | Chronological feed without interrupting pending decisions. |
 | Read / update / resolve | `get_item`, `list_items`, `update_item`, `resolve_decision` | Agents only call `resolve_decision` when explicitly authorized; read `resolution.note` verbatim. |
+| Manage Vector scouts | `list_scouts`, `get_scout`, `save_scout`, `run_scout` | Inspect, create/update (starts disabled unless `enabled: true`), and trigger on-demand runs with a specific `reason`. |
+| Track release/service signals | `track_signal` | Idempotently register a watch (`pr:<owner>/<repo>#<number>`, `deploy:<env>/<id>`, or `service:<name>`) and signal expectation on a Vector scout; calling again with the same keys returns current status. |
 
 ## Event-driven waiting & resolution ladder
 
@@ -92,6 +94,20 @@ Prefer the lowest-overhead mechanism supported by the caller's host:
   requesting puppet (or do other work), and check back later only when needed.
 - **Fallback:** If Vector is unreachable and a Master thread is configured,
   fall back to the Master thread / offline outbox so urgent items are not lost.
+
+## Vector Scouts & Signal Tracking
+
+In addition to standalone host-scheduled scouts (which use `memory.ts` notes), Vector can host **managed scouts** with built-in Markdown notebooks, JSON state, triggers, and structured signal watches:
+
+- **Discover & inspect (`list_scouts`, `get_scout`):** List configured scouts, their status, triggers, and last run; call `get_scout(scout)` to read a scout's instructions, notebook, JSON state, triggers, and recent run summaries.
+- **Create or update (`save_scout`):** Partial-update by stable lowercase slug `name` (e.g. `release-watch`). New scouts start disabled unless `enabled: true`.
+  - **Two-tier model split:** Set `checkerModel` to a fast/cheap model for routine interval wakes that re-read saved signal recipes and escalate to the main `model` only when something looks off (set `checkerModel: null` to run every wake on `model`).
+  - **Triggers:** `{"kind":"interval","everyMinutes":N}`, `{"kind":"event","changes":["created","updated","resolved"], ...}` (reacting to matching Vector item changes with `cooldownSeconds`), and `{"kind":"webhook"}` (`POST /api/scouts/<id>/trigger`).
+- **Track post-release or service signals (`track_signal`):** Puppets (after merging/deploying a PR) or coordinators can ask a Vector scout to verify a specific signal for a subject:
+  - `watch.key`: canonical subject key — `pr:<owner>/<repo>#<number>`, `deploy:<env>/<id>`, or `service:<name>` (with `title`, `url`, `detailsMd`, `windowMinutes`, and optional delayed soak wake via `checkAt` or `checkInMinutes` + `checkReason`).
+  - `signal`: plain-language `name` (<=80 chars), `request` (what to check — the scout writes the exact query recipe), `expect` (healthy rule, e.g. `below 0.5%`), optional `limit`/`unit`, and `breachAfter` (consecutive breaches required, default `1`).
+  - **Idempotent:** Calling `track_signal` again with the same `scout`, `watch.key`, and `signal.key` returns the existing watch and latest signal results without duplicating it. Pass `wake: true` to run immediately instead of waiting for the next interval.
+- **On-demand checks (`run_scout`):** Start a run immediately (even if the scout is disabled) with a concrete `reason` (for example `"re-check pr:owner/repo#812 now"`). If the scout is already busy, the request rides on its next run; read the outcome via `get_scout`.
 
 ## Workflow configuration (`local.json`)
 

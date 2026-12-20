@@ -134,7 +134,10 @@ asks for approval.
 
 ## Watch state and message budget
 
-Quiet ticks send no messages. Keep durable cursor and watch state in
+Quiet ticks send no messages. Scouts persist watch state in one of two ways depending on how they are hosted:
+
+- **Vector-managed scouts** (when Vector hosts the scout via `save_scout`): Vector manages the scout's Markdown notebook, JSON state, `interval`/`event`/`webhook` triggers, `checkerModel` escalation, and structured `track_signal` watches (`pr:<owner>/<repo>#<number>`, `deploy:<env>/<id>`, `service:<name>`). Operators and puppets inspect or trigger runs via `list_scouts`, `get_scout`, `track_signal`, and `run_scout` (see [vector.md](vector.md#vector-scouts--signal-tracking)).
+- **Standalone host-scheduled scouts:** Keep durable cursor and watch state in
 `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/notes/<scout-name>.md`
 via `memory.ts` (legacy `puppet.py` and `$MACHINE_LEASE_DIR/scouts/<name>.json`
 are retired):
