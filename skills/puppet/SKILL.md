@@ -164,12 +164,15 @@ Preserve required checks, branch protections and git hooks.
   host guide directs.
 - **Deliver the PR once its applicable gates pass.** Handle hosted review
   findings, CI and merge conflicts, and enable normal auto-merge yourself when
-  the applicable gates and workflow rules allow it. Never hold a turn open with
-  chained in-run timers or across many sequential PRs while waiting on
-  verification, CI, or deploys — end the turn cleanly between PR batches so
-  queued verdicts, standing-rule directives, and alerts deliver promptly, and
-  never bypass required independent verification before publishing or arming
-  auto-merge. Use the configured merge method, or omit the method for a merge
+  the applicable gates and workflow rules allow it. Never call an in-session
+  `schedule` timer tool (even one-shot — on Antigravity ACP it can leave
+  subsequent `t3_thread_send` turns completing empty and drop incoming alerts;
+  use Vector `track_signal` for release/deploy watches or T3 `schedule_task`
+  for timed checks) and never hold a turn open across many sequential PRs while
+  waiting on verification, CI, or deploys — end the turn cleanly between PR
+  batches so queued verdicts, standing-rule directives, and alerts deliver
+  promptly, and never bypass required independent verification before
+  publishing or arming auto-merge. Use the configured merge method, or omit the
   queue. If your setup uses CodeRabbit, see
   [the reviewer guidance](../master-of-puppets/references/coderabbit.md).
   - Keep ownership through routine follow-up pushes. A review fix, CI repair

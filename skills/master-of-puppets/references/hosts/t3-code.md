@@ -45,7 +45,7 @@ deferred: load one by name before you call it.
 | Send a message | `t3_thread_send` by thread id ("Routes", below). For a coordinator on another machine, use the [remote route](#remote-coordinators). |
 | Reach a Claude session in another host | Claude only: `SendMessage` and `ListAgents`, as in [claude-desktop.md](claude-desktop.md) |
 | Reach a Codex Desktop or Codex CLI thread | No app route: [README.md](README.md), "No shared route" |
-| Scheduled turn (heartbeat, scout tick) | `schedule_task`, bound to your thread; Claude may also use `CronCreate` or `ScheduleWakeup`. In Antigravity ACP, always use `schedule_task` for recurring coordinator, governor or scout schedules — never use its built-in `schedule` tool (including `IsDaemon: true`), because it keeps the current run open, blocks queued PR-watch and coordinator runs, trips >30m hung-run liveness checks, and dies silently on server restart. A scheduled turn may not send by `t3_thread_send` ("Failures", below). Keep one schedule: note its `scheduledTaskId` and update that task in place. An overdue one-shot task (`nextRunAt` null) is still pending; never make a second one beside it. |
+| Scheduled turn (heartbeat, scout tick, timed check) | `schedule_task`, bound to your thread; Claude may also use `CronCreate` or `ScheduleWakeup`. In Antigravity ACP, **never** call the built-in in-session `schedule` tool (neither one-shot nor `IsDaemon: true`) from any role (puppet, coordinator, governor, or scout): arming it can cause all subsequent `t3_thread_send` turns to complete empty in `<1s` (silently dropping alerts and messages), block queued runs, and die silently on server restart. Use Vector `track_signal` for release/deploy watches or T3 `schedule_task` when a timed wake is needed. A scheduled turn may not send by `t3_thread_send` ("Failures", below). Keep one schedule: note its `scheduledTaskId` and update that task in place. An overdue one-shot task (`nextRunAt` null) is still pending; never make a second one beside it. |
 | Watch a command | Claude: `Monitor`. Codex: as in [codex-desktop.md](codex-desktop.md), "Watchers". Antigravity ACP: `run_command` with `WaitMsBeforeAsync` (or `IsDaemon`), then `manage_task` to read it — note that `IsDaemon` tasks are **turn-scoped** (killed when the turn ends), so coordinators on Antigravity ACP should not re-arm `coordinator.py watch` on every turn; rely on `coordinator.py round` on the scheduled heartbeat and `t3_thread_send` wakes instead. `t3_background_wait` is not in every provider's set. |
 | Start a subagent | Claude `Agent`, Codex `collaboration.spawn_agent`, Antigravity ACP `invoke_subagent`, or `delegate_task` |
 | Start an independent session (coordinators only) | When the user requests a new session, use `t3_thread_launch` with the enrollment line first in the prompt. Start each member at or below your own runtime mode ("Starting sessions", below). |
@@ -60,13 +60,15 @@ PR watch notifications and “Background activity updated” messages can arrive
 as user turns. Inspect the result and take any required action. A command
 starting or finishing, or a check on an unchanged PR, needs no progress
 message or local recap. Report material changes under your role's reporting rules.
-Do not chain in-run `schedule` timers, run blocking CLI watch loops (such as
-`gh pr checks --watch`), or keep a single reactive turn open indefinitely while
-waiting on multi-minute async work (PR checks, coordinator verification, CI,
-deploys, or cleanup): queued PR-watch notifications and coordinator verdicts
-cannot run while a turn stays open and may be superseded, delayed, or pile up.
-End the turn cleanly and let PR-watch or coordinator messages wake a fresh turn
-(or use a one-shot `schedule_task` only when no event will wake the thread).
+Never call the in-session `schedule` timer tool (even one-shot), run blocking
+CLI watch loops (such as `gh pr checks --watch`), or keep a single reactive turn
+open indefinitely while waiting on multi-minute async work (PR checks,
+coordinator verification, CI, deploys, or cleanup): on Antigravity ACP an
+in-session `schedule` timer can leave subsequent `t3_thread_send` turns
+completing empty and silently drop incoming alerts, and open turns delay or
+pile up queued notifications. End the turn cleanly and let PR-watch, Vector
+`track_signal`, or coordinator messages wake a fresh turn (or use T3
+`schedule_task` only when no event will wake the thread).
 
 After an uneventful scheduled round, no-op PR-watch wake, or no-reply-needed
 rule broadcast, finish with an empty final response.
