@@ -1242,9 +1242,9 @@ test("hybrid route-or-spawn prompt, ephemeral launch_thread defaults, and option
   assert.match(prompt, /Hybrid Route-or-Spawn rules/);
   assert.match(prompt, /t3_thread_list.*settled: false/);
   assert.match(prompt, /Strict 1 PR \/ 1 incident = 1 owner/);
-  assert.match(prompt, /openPullRequestCount <= 1/);
-  assert.match(prompt, /Already owning 1 open PR is NOT by itself a reason to overflow/);
-  assert.match(prompt, /openPullRequestCount >= 2/);
+  assert.match(prompt, /Warm standing WS by default/);
+  assert.match(prompt, /Open-PR counts and cross-domain edges are NOT automatic triggers/);
+  assert.match(prompt, /feature sub-workstream/);
   assert.match(prompt, /Goals \(`role: "goal"`\) are user-initiated ONLY/);
 
   // Ephemeral launch defaults worktree to origin/main and tags notes + notification

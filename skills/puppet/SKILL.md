@@ -287,11 +287,11 @@ raw failures; never weaken tests or rerun flakes to green.
 
 ## 6. Delegate independent work and request new tasks
 
-**Workstream sizing & delegation order (3 rules):** evaluate incoming scope in this exact order:
-1. **In-domain work that fits in one PR (while holding `<= 1` open PR)** → keep ownership in your workstream. Run it directly, or delegate it to a `delegate_task` (`isolation: "worktree"`) subagent when your checkout is occupied or parallel work helps, while you keep ownership of the PR and its `watch_pull_request`. Already owning 1 open PR is **never** by itself a reason to overflow (the warm-WS limit is `<= 1` open PR).
-   - *Worked example:* A frontend workstream currently holds 1 open PR and receives a bounded in-domain task (e.g., merging a settings page into an existing settings tab). It keeps ownership and spawns a `delegate_task(isolation: "worktree")` subagent rather than sending a `TASK REQUEST` to the coordinator for an ephemeral thread.
-2. **Overflow to a Coordinator ephemeral `worktree` thread (`TASK REQUEST`)** → use ONLY for **cross-domain work**, OR when you already hold **`>= 2` open PRs** (excluding held PRs), OR when the task needs independent top-level isolation/lifecycle that a subagent cannot provide (such as a separate long-lived PR watch alongside 2+ active PRs).
-3. **Multi-PR, multi-day ambitious end-to-end initiative with a measurable target** → propose a dedicated **Goal** via Vector `record_decision` (or to Master/the user); only explicit user approval creates a `Goal:` thread.
+**Workstream delegation & feature sub-workstream guidance** (use judgment, not rigid numeric thresholds):
+1. **Default — handle it in the workstream with `delegate_task` subagents:** Do the task in your workstream and spin up `delegate_task` (`isolation: "worktree"`) subagents for parallel or checkout-isolated work while keeping ownership of the PR and its `watch_pull_request`. Open-PR counts and cross-domain edges are **not** automatic triggers to spawn a new top-level thread.
+2. **Spawn a feature sub-workstream only when a pattern emerges:** Send a `TASK REQUEST` to the coordinator for a new thread when you see a recurring pattern — a series of similar work or repeated enhancement requests arriving for one feature or task. That thread becomes a **feature sub-workstream**: it owns that feature, keeps watch over it, and orchestrates its own subagents; you route later work for that feature to it.
+   - *Worked example:* A single bounded task (e.g., merging a settings page into an existing settings tab) is one task — handle it in the workstream with a `delegate_task(isolation: "worktree")` subagent. If more enhancements for that same settings area keep arriving, that pattern is the signal to request a dedicated settings feature sub-workstream.
+3. **Goals are user-initiated end-to-end initiatives:** For a long, ambitious multi-PR initiative with a measurable target, propose a dedicated **Goal** via Vector `record_decision` (or to Master/the user); only explicit user approval creates a `Goal:` thread.
 
 Start subagents when two or more parts of your assignment can proceed
 independently. For example, have one trace a request through the code while
