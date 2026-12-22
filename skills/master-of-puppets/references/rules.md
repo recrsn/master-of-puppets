@@ -2,6 +2,11 @@
 
 Standing rules are externalized in `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/rules/` (`scripts/rules.ts`) across three scopes — **fleet** (`FLEET.md`), **machine** (`machine.md`), and **repo** (`repos/<owner--repo>.md`) — so workflow order, approval gates, cadences, reporting preferences, and optional tool integrations can change without editing skills. Explicit user instructions always take precedence.
 
+## Single-writer sync
+
+- **Fleet (`FLEET.md`) and repo (`repos/<owner--repo>.md`) rules** have one authoritative primary host and sync to other machines by SCP (`rules.ts sync`). Never copy `machine.md` — machine rules stay host-local.
+- Configure multi-machine hosts in `${MOP_STATE_DIR}/rules/sync.json` (`role: "primary" | "replica"`, `primary`, optional `peers`, `replicaWriteMode: "forward" | "refuse"`). On a replica, `rules.ts add` and `rules.ts retire` for `fleet`/`repo` scopes forward the edit to the primary over SSH and immediately SCP-pull back (or refuse cleanly if configured to refuse / primary is unreachable) — never two-way merge. On the primary, `peers` auto-push after `fleet`/`repo` edits; pull-only replicas run `rules.ts sync` automatically via a host scheduler (e.g. LaunchAgent or cron).
+
 ## Conduct
 
 - Act within standing authorization for local checks, read-only production queries, assigning fixes to owners, and cleaning up your own processes. Ask when an action needs new authority or a human decision.

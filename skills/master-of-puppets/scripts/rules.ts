@@ -19,6 +19,22 @@ import { resolveStateDir } from "./memory.ts";
 
 export type RuleScope = "fleet" | "machine" | "repo";
 
+export interface SyncConfig {
+  role?: "primary" | "replica";
+  primary?: string;
+  remoteStateDir?: string;
+  remoteRulesScript?: string;
+  includeRouting?: boolean;
+  peers?: string[];
+  replicaWriteMode?: "forward" | "refuse";
+}
+
+export type ExecFileFn = (
+  file: string,
+  args: readonly string[],
+  options?: { stdio?: "inherit" | "pipe"; encoding?: BufferEncoding; input?: string },
+) => string | Buffer;
+
 export interface RuleEntry {
   scope: RuleScope;
   repo?: string;
@@ -255,6 +271,43 @@ export function validateRules(stateDir: string = resolveStateDir()): string[] {
   return errors;
 }
 
+function validateSshHost(raw: string): string {
+  const host = raw.trim();
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._@-]*$/.test(host)) {
+    throw new Error(`Invalid SSH host: ${raw}`);
+  }
+  return host;
+}
+
+function validateRemotePath(raw: string): string {
+  const p = raw.trim();
+  if (!p || p.includes("..") || !/^[a-zA-Z0-9._/~-]+$/.test(p)) {
+    throw new Error(`Invalid remote path: ${raw}`);
+  }
+  return p;
+}
+
+function expandRemoteShellPath(p: string): string {
+  const clean = validateRemotePath(p);
+  if (clean === "~") return "$HOME";
+  if (clean.startsWith("~/")) return `$HOME/${clean.slice(2)}`;
+  return clean;
+}
+
+export function syncConfigPath(stateDir: string = resolveStateDir()): string {
+  return join(stateDir, "rules", "sync.json");
+}
+
+export function readSyncConfig(stateDir: string = resolveStateDir()): SyncConfig {
+  const p = syncConfigPath(stateDir);
+  if (!existsSync(p)) return {};
+  const parsed = JSON.parse(readFileSync(p, "utf8")) as SyncConfig;
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error(`Invalid sync config: ${p}`);
+  }
+  return parsed;
+}
+
 export function syncFromHost(opts: {
   host: string;
   stateDir?: string;
@@ -262,20 +315,22 @@ export function syncFromHost(opts: {
   includeRouting?: boolean;
   remoteRoutingPath?: string;
   localRoutingPath?: string;
+  execFile?: ExecFileFn;
 }): string[] {
-  const host = opts.host.trim();
-  if (!/^[a-zA-Z0-9._@-]+$/.test(host)) {
-    throw new Error(`Invalid SSH host: ${host}`);
-  }
+  const host = validateSshHost(opts.host);
   const stateDir = opts.stateDir ?? resolveStateDir();
-  const remoteStateDir = opts.remoteStateDir ?? "~/.local/state/master-of-puppets";
+  const remoteStateDir = validateRemotePath(
+    opts.remoteStateDir ?? "~/.local/state/master-of-puppets",
+  );
+  const run: ExecFileFn =
+    opts.execFile ?? ((file, args, o) => execFileSync(file, args, o as never));
   const synced: string[] = [];
 
   const pullAtomic = (remotePath: string, localPath: string): void => {
     mkdirSync(dirname(localPath), { recursive: true });
     const tmp = `${localPath}.${process.pid}.tmp`;
     try {
-      execFileSync("scp", ["-q", `${host}:${remotePath}`, tmp], { stdio: "inherit" });
+      run("scp", ["-q", `${host}:${remotePath}`, tmp], { stdio: "inherit" });
       renameSync(tmp, localPath);
     } catch (err) {
       if (existsSync(tmp)) {
@@ -288,16 +343,231 @@ export function syncFromHost(opts: {
     synced.push(localPath);
   };
 
+  // 1. Fleet rules (never touch machine.md)
   const localFleet = rulebookPath("fleet", stateDir);
   pullAtomic(`${remoteStateDir}/rules/FLEET.md`, localFleet);
 
+  // 2. Repo-scoped project rules (rules/repos/*.md)
+  const remoteReposShell = `${expandRemoteShellPath(remoteStateDir)}/rules/repos`;
+  const lsOut = String(
+    run(
+      "ssh",
+      [
+        "-o",
+        "BatchMode=yes",
+        host,
+        `if [ -d "${remoteReposShell}" ]; then ls -1 "${remoteReposShell}"; fi`,
+      ],
+      { encoding: "utf8" },
+    ) ?? "",
+  );
+  const remoteRepoFiles = lsOut
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((f) => /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.md$/.test(f))
+    .sort();
+  const remoteRepoSet = new Set(remoteRepoFiles);
+
+  const localReposDir = join(stateDir, "rules", "repos");
+  mkdirSync(localReposDir, { recursive: true });
+  for (const file of remoteRepoFiles) {
+    pullAtomic(`${remoteStateDir}/rules/repos/${file}`, join(localReposDir, file));
+  }
+  for (const existing of readdirSync(localReposDir)) {
+    if (existing.endsWith(".md") && !remoteRepoSet.has(existing)) {
+      unlinkSync(join(localReposDir, existing));
+    }
+  }
+
+  // 3. Optional routing file
   if (opts.includeRouting) {
-    const remoteRouting = opts.remoteRoutingPath ?? "~/.t3/workflows/mop/ROUTING.md";
+    const remoteRouting = validateRemotePath(
+      opts.remoteRoutingPath ?? "~/.t3/workflows/mop/ROUTING.md",
+    );
     const localRouting =
       opts.localRoutingPath ?? join(homedir(), ".t3", "workflows", "mop", "ROUTING.md");
     pullAtomic(remoteRouting, localRouting);
   }
   return synced;
+}
+
+export function pushToHost(opts: {
+  host: string;
+  stateDir?: string;
+  remoteStateDir?: string;
+  includeRouting?: boolean;
+  remoteRoutingPath?: string;
+  localRoutingPath?: string;
+  execFile?: ExecFileFn;
+}): string[] {
+  const host = validateSshHost(opts.host);
+  const stateDir = opts.stateDir ?? resolveStateDir();
+  const remoteStateDir = validateRemotePath(
+    opts.remoteStateDir ?? "~/.local/state/master-of-puppets",
+  );
+  const run: ExecFileFn =
+    opts.execFile ?? ((file, args, o) => execFileSync(file, args, o as never));
+  const pushed: string[] = [];
+
+  const remoteRulesShell = `${expandRemoteShellPath(remoteStateDir)}/rules`;
+  const remoteReposShell = `${remoteRulesShell}/repos`;
+  run("ssh", ["-o", "BatchMode=yes", host, `mkdir -p "${remoteReposShell}"`], {
+    stdio: "inherit",
+  });
+
+  const pushAtomic = (localPath: string, remotePath: string, remoteShellPath: string): void => {
+    const tmpRemote = `${remotePath}.${process.pid}.tmp`;
+    const tmpRemoteShell = `${remoteShellPath}.${process.pid}.tmp`;
+    run("scp", ["-q", localPath, `${host}:${tmpRemote}`], { stdio: "inherit" });
+    run("ssh", ["-o", "BatchMode=yes", host, `mv "${tmpRemoteShell}" "${remoteShellPath}"`], {
+      stdio: "inherit",
+    });
+    pushed.push(`${host}:${remotePath}`);
+  };
+
+  // 1. Fleet rules (never push machine.md)
+  const localFleet = resolveRulebookReadPath("fleet", stateDir);
+  if (existsSync(localFleet)) {
+    pushAtomic(localFleet, `${remoteStateDir}/rules/FLEET.md`, `${remoteRulesShell}/FLEET.md`);
+  }
+
+  // 2. Repo-scoped project rules
+  const localRepoFiles = listRepoRuleFiles(stateDir);
+  const localRepoNames = new Set(localRepoFiles.map((f) => `${f.repo}.md`));
+  for (const f of localRepoFiles) {
+    const name = `${f.repo}.md`;
+    pushAtomic(f.path, `${remoteStateDir}/rules/repos/${name}`, `${remoteReposShell}/${name}`);
+  }
+  const remoteListOut = String(
+    run("ssh", ["-o", "BatchMode=yes", host, `ls -1 "${remoteReposShell}" 2>/dev/null || true`], {
+      encoding: "utf8",
+    }) ?? "",
+  );
+  for (const line of remoteListOut.split(/\r?\n/)) {
+    const name = line.trim();
+    if (/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}\.md$/.test(name) && !localRepoNames.has(name)) {
+      run("ssh", ["-o", "BatchMode=yes", host, `rm -f "${remoteReposShell}/${name}"`], {
+        stdio: "inherit",
+      });
+    }
+  }
+
+  // 3. Optional routing file
+  if (opts.includeRouting) {
+    const localRouting =
+      opts.localRoutingPath ?? join(homedir(), ".t3", "workflows", "mop", "ROUTING.md");
+    if (existsSync(localRouting)) {
+      const remoteRouting = validateRemotePath(
+        opts.remoteRoutingPath ?? "~/.t3/workflows/mop/ROUTING.md",
+      );
+      const remoteRoutingShell = expandRemoteShellPath(remoteRouting);
+      run("ssh", ["-o", "BatchMode=yes", host, `mkdir -p "$(dirname "${remoteRoutingShell}")"`], {
+        stdio: "inherit",
+      });
+      pushAtomic(localRouting, remoteRouting, remoteRoutingShell);
+    }
+  }
+  return pushed;
+}
+
+export type RuleWriteOp =
+  | {
+      op: "add";
+      scope: RuleScope;
+      repo?: string;
+      id: string;
+      title: string;
+      body: string;
+      applies?: string;
+      by?: string;
+    }
+  | {
+      op: "retire";
+      scope: RuleScope;
+      repo?: string;
+      id: string;
+    };
+
+export function executeRuleWrite(
+  write: RuleWriteOp,
+  opts: { stateDir?: string; execFile?: ExecFileFn; fromStdinForward?: boolean } = {},
+): { result: string | boolean; synced: string[]; pushed: string[]; forwardedTo?: string } {
+  const stateDir = opts.stateDir ?? resolveStateDir();
+  const cfg = readSyncConfig(stateDir);
+  const run: ExecFileFn =
+    opts.execFile ?? ((file, args, o) => execFileSync(file, args, o as never));
+
+  // Machine rules are always local; fleet & repo rules obey single-writer sync.json
+  if (write.scope !== "machine" && cfg.role === "replica") {
+    if (opts.fromStdinForward) {
+      throw new Error(
+        `Refusing forwarded ${write.scope} rule write on replica host (sync.json role=replica).`,
+      );
+    }
+    const mode = cfg.replicaWriteMode ?? "forward";
+    if (mode === "refuse" || !cfg.primary) {
+      throw new Error(
+        `Refusing local ${write.scope} rule ${write.op} on replica host. ` +
+          `Fleet and repo rules are edited only on the primary host` +
+          (cfg.primary ? ` (${cfg.primary})` : "") +
+          ` and synced by SCP (no two-way merge).`,
+      );
+    }
+    const primary = validateSshHost(cfg.primary);
+    const remoteScript = expandRemoteShellPath(
+      cfg.remoteRulesScript ?? "~/.agents/skills/master-of-puppets/scripts/rules.ts",
+    );
+    const remoteOut = String(
+      run("ssh", ["-o", "BatchMode=yes", primary, `node "${remoteScript}" _apply-stdin`], {
+        encoding: "utf8",
+        input: JSON.stringify(write),
+      }) ?? "",
+    ).trim();
+    const synced = syncFromHost({
+      host: primary,
+      stateDir,
+      remoteStateDir: cfg.remoteStateDir,
+      includeRouting: cfg.includeRouting,
+      execFile: run,
+    });
+    const result =
+      write.op === "retire" ? remoteOut !== "not_found" : remoteOut || rulebookPath(write.scope, stateDir, write.repo);
+    return { result, synced, pushed: [], forwardedTo: primary };
+  }
+
+  let result: string | boolean;
+  if (write.op === "add") {
+    result = addRule(
+      {
+        scope: write.scope,
+        repo: write.repo,
+        id: write.id,
+        title: write.title,
+        body: write.body,
+        applies: write.applies,
+        by: write.by,
+      },
+      stateDir,
+    );
+  } else {
+    result = retireRule(write.scope, write.id, stateDir, write.repo);
+  }
+
+  const pushed: string[] = [];
+  if (write.scope !== "machine" && Array.isArray(cfg.peers) && cfg.peers.length > 0 && result !== false) {
+    for (const peer of cfg.peers) {
+      pushed.push(
+        ...pushToHost({
+          host: peer,
+          stateDir,
+          remoteStateDir: cfg.remoteStateDir,
+          includeRouting: cfg.includeRouting,
+          execFile: run,
+        }),
+      );
+    }
+  }
+  return { result, synced: [], pushed };
 }
 
 function flagValue(args: string[], name: string): string | undefined {
@@ -337,7 +607,8 @@ function main(argv: string[]): void {
     if (!id || !title || !body) {
       throw new Error("add requires --id, --title, and --body");
     }
-    const p = addRule({
+    const { result, synced, pushed, forwardedTo } = executeRuleWrite({
+      op: "add",
       scope,
       repo,
       id,
@@ -346,7 +617,13 @@ function main(argv: string[]): void {
       applies: flagValue(rest, "--applies"),
       by: flagValue(rest, "--by"),
     });
-    console.log(p);
+    if (forwardedTo) {
+      console.log(`forwarded to ${forwardedTo}: ${result}`);
+      for (const s of synced) console.log(`synced ${s}`);
+    } else {
+      console.log(String(result));
+      for (const p of pushed) console.log(`pushed ${p}`);
+    }
     return;
   }
   if (cmd === "retire") {
@@ -354,12 +631,31 @@ function main(argv: string[]): void {
     const repo = flagValue(rest, "--repo");
     const id = flagValue(rest, "--id");
     if (!id) throw new Error("retire requires --id");
-    if (!retireRule(scope, id, undefined, repo)) {
+    const { result, synced, pushed, forwardedTo } = executeRuleWrite({
+      op: "retire",
+      scope,
+      repo,
+      id,
+    });
+    if (!result) {
       process.stderr.write(`rule not found: ${id}\n`);
       process.exitCode = 1;
       return;
     }
-    console.log(`retired ${id}`);
+    console.log(forwardedTo ? `retired ${id} on ${forwardedTo}` : `retired ${id}`);
+    for (const s of synced) console.log(`synced ${s}`);
+    for (const p of pushed) console.log(`pushed ${p}`);
+    return;
+  }
+  if (cmd === "_apply-stdin") {
+    const raw = readFileSync(0, "utf8").trim();
+    const payload = JSON.parse(raw) as RuleWriteOp;
+    const { result } = executeRuleWrite(payload, { fromStdinForward: true });
+    if (payload.op === "retire") {
+      console.log(result ? `retired ${payload.id}` : "not_found");
+    } else {
+      console.log(String(result));
+    }
     return;
   }
   if (cmd === "validate") {
@@ -373,12 +669,29 @@ function main(argv: string[]): void {
     return;
   }
   if (cmd === "sync") {
-    const host = flagValue(rest, "--from");
-    if (!host) throw new Error("sync requires --from <ssh-host>");
+    const cfg = readSyncConfig();
+    const toHost = flagValue(rest, "--to");
+    const fromHost = flagValue(rest, "--from") ?? (!toHost ? cfg.primary : undefined);
+    const includeRouting = rest.includes("--routing") || Boolean(cfg.includeRouting);
+    const remoteStateDir = flagValue(rest, "--remote-state-dir") ?? cfg.remoteStateDir;
+    if (toHost) {
+      const pushed = pushToHost({
+        host: toHost,
+        remoteStateDir,
+        includeRouting,
+        remoteRoutingPath: flagValue(rest, "--remote-routing"),
+        localRoutingPath: flagValue(rest, "--local-routing"),
+      });
+      for (const p of pushed) console.log(`pushed ${p}`);
+      return;
+    }
+    if (!fromHost) {
+      throw new Error("sync requires --from <ssh-host>, --to <ssh-host>, or primary in rules/sync.json");
+    }
     const synced = syncFromHost({
-      host,
-      remoteStateDir: flagValue(rest, "--remote-state-dir"),
-      includeRouting: rest.includes("--routing"),
+      host: fromHost,
+      remoteStateDir,
+      includeRouting,
       remoteRoutingPath: flagValue(rest, "--remote-routing"),
       localRoutingPath: flagValue(rest, "--local-routing"),
     });

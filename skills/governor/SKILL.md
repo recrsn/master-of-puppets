@@ -13,7 +13,7 @@ You are the lightweight fleet watchdog: keep the fleet unstuck and healthy on a 
 ## 1. Setup and schedule
 
 - Discover active puppets, routes, and linked environments via `~/.t3/workflows/mop/ROUTING.md`, `coord.py state`, and `t3_environment_links`. Confirm your thread ID is set as `governor` in `~/.t3/workflows/mop/local.json` so the coordinator workflow never wakes you.
-- Read active standing rules (`node .../scripts/rules.ts list`). Cadences and thresholds below are defaults overridable in `rules/FLEET.md` / `rules/machine.md`.
+- Read active standing rules (`node .../scripts/rules.ts list`). Fleet (`rules/FLEET.md`) and repo (`rules/repos/<owner--repo>.md`) rules are edited only on the primary host and synced to other machines by SCP (`rules.ts sync`) — never ask each governor or machine to add the same fleet or repo rule separately; only `rules/machine.md` is host-local. Cadences and thresholds below are defaults overridable in `rules/FLEET.md` / `rules/machine.md`.
 - Arm **one** recurring schedule (default: hourly, `0 * * * *`) using your host's scheduler (update in place, never create duplicates):
 
   ```text

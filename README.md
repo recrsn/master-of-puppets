@@ -67,6 +67,7 @@ node skills/master-of-puppets/scripts/rules.ts add --scope fleet --id r-example 
 node skills/master-of-puppets/scripts/rules.ts add --scope repo --repo owner/repo --id r-repo-example --title "Title" --body "Repo rule body"
 node skills/master-of-puppets/scripts/rules.ts retire --scope fleet --id r-example
 node skills/master-of-puppets/scripts/rules.ts validate
+node skills/master-of-puppets/scripts/rules.ts sync [--from primary-host | --to peer-host] [--routing]
 
 # Manage durable notes/memory ($MOP_STATE_DIR/notes/)
 node skills/master-of-puppets/scripts/memory.ts list
