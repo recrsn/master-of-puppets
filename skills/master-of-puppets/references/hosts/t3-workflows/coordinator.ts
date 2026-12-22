@@ -1,7 +1,7 @@
 // Stateless decision-model coordinator workflow for T3 Code.
 // Install alongside the adjacent mop/ directory (core.ts, local.json, ROUTING.md).
 import { execFile } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -51,9 +51,16 @@ function readRulesMarkdown(cfg) {
   const fleetPath = existsSync(join(stateDir, "rules", "FLEET.md"))
     ? join(stateDir, "rules", "FLEET.md")
     : join(stateDir, "rules", "fleet.md");
+  const reposDir = join(stateDir, "rules", "repos");
+  const repoRulePaths = existsSync(reposDir)
+    ? readdirSync(reposDir)
+        .filter((f) => f.endsWith(".md"))
+        .sort()
+        .map((f) => join(reposDir, f))
+    : [];
   const paths = Array.isArray(cfg.rulesFiles)
     ? cfg.rulesFiles
-    : [fleetPath, join(stateDir, "rules", "machine.md")];
+    : [fleetPath, join(stateDir, "rules", "machine.md"), ...repoRulePaths];
   const chunks = [];
   for (const p of paths) {
     if (p && existsSync(p)) {

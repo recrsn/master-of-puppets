@@ -1,9 +1,11 @@
 #!/usr/bin/env node
-// Slim Markdown rulebook CLI for master-of-puppets ($MOP_STATE_DIR/rules/{FLEET,machine}.md).
+// Slim Markdown rulebook CLI for master-of-puppets
+// ($MOP_STATE_DIR/rules/{FLEET,machine}.md and rules/repos/<repo>.md).
 import { execFileSync } from "node:child_process";
 import {
   existsSync,
   mkdirSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   renameSync,
@@ -15,10 +17,11 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { resolveStateDir } from "./memory.ts";
 
-export type RuleScope = "fleet" | "machine";
+export type RuleScope = "fleet" | "machine" | "repo";
 
 export interface RuleEntry {
   scope: RuleScope;
+  repo?: string;
   id: string;
   title: string;
   status: string;
@@ -28,12 +31,36 @@ export interface RuleEntry {
   body: string;
 }
 
-export function rulebookPath(scope: RuleScope, stateDir: string = resolveStateDir()): string {
+export function normalizeRepoKey(repo: string): string {
+  const cleaned = repo
+    .trim()
+    .replace(/\.git$/i, "")
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/\//g, "--");
+  if (!cleaned || cleaned.includes("..") || !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,120}$/.test(cleaned)) {
+    throw new Error(`Invalid repo key: ${repo}`);
+  }
+  return cleaned;
+}
+
+export function rulebookPath(
+  scope: RuleScope,
+  stateDir: string = resolveStateDir(),
+  repo?: string,
+): string {
+  if (scope === "repo") {
+    if (!repo) throw new Error("repo scope requires --repo <owner/repo|slug>");
+    return join(stateDir, "rules", "repos", `${normalizeRepoKey(repo)}.md`);
+  }
   return join(stateDir, "rules", scope === "fleet" ? "FLEET.md" : "machine.md");
 }
 
-function resolveRulebookReadPath(scope: RuleScope, stateDir: string = resolveStateDir()): string {
-  const canonical = rulebookPath(scope, stateDir);
+function resolveRulebookReadPath(
+  scope: RuleScope,
+  stateDir: string = resolveStateDir(),
+  repo?: string,
+): string {
+  const canonical = rulebookPath(scope, stateDir, repo);
   if (scope === "fleet" && !existsSync(canonical)) {
     const legacy = join(stateDir, "rules", "fleet.md");
     if (existsSync(legacy)) return legacy;
@@ -41,7 +68,16 @@ function resolveRulebookReadPath(scope: RuleScope, stateDir: string = resolveSta
   return canonical;
 }
 
-export function parseRulebook(markdown: string, scope: RuleScope): RuleEntry[] {
+function listRepoRuleFiles(stateDir: string): Array<{ repo: string; path: string }> {
+  const dir = join(stateDir, "rules", "repos");
+  if (!existsSync(dir)) return [];
+  return readdirSync(dir)
+    .filter((f) => f.endsWith(".md"))
+    .sort()
+    .map((f) => ({ repo: f.slice(0, -3), path: join(dir, f) }));
+}
+
+export function parseRulebook(markdown: string, scope: RuleScope, repo?: string): RuleEntry[] {
   const entries: RuleEntry[] = [];
   const blocks = markdown.split(/(?=^### )/m);
   for (const raw of blocks) {
@@ -65,6 +101,7 @@ export function parseRulebook(markdown: string, scope: RuleScope): RuleEntry[] {
     }
     entries.push({
       scope,
+      ...(repo ? { repo } : {}),
       id: meta.id || headerId,
       title,
       status: (meta.status || "active").toLowerCase(),
@@ -79,16 +116,31 @@ export function parseRulebook(markdown: string, scope: RuleScope): RuleEntry[] {
 
 export function listRules(
   scope: RuleScope | "all" = "all",
-  opts: { stateDir?: string; includeRetired?: boolean } = {},
+  opts: { stateDir?: string; repo?: string; includeRetired?: boolean } = {},
 ): RuleEntry[] {
   const stateDir = opts.stateDir ?? resolveStateDir();
-  const scopes: RuleScope[] = scope === "all" ? ["fleet", "machine"] : [scope];
   const out: RuleEntry[] = [];
-  for (const s of scopes) {
-    const p = resolveRulebookReadPath(s, stateDir);
-    if (!existsSync(p)) continue;
-    for (const entry of parseRulebook(readFileSync(p, "utf8"), s)) {
+  const pushFromFile = (s: RuleScope, p: string, repoKey?: string): void => {
+    if (!existsSync(p)) return;
+    for (const entry of parseRulebook(readFileSync(p, "utf8"), s, repoKey)) {
       if (opts.includeRetired || entry.status !== "retired") out.push(entry);
+    }
+  };
+
+  if (scope === "all" || scope === "fleet") {
+    pushFromFile("fleet", resolveRulebookReadPath("fleet", stateDir));
+  }
+  if (scope === "all" || scope === "machine") {
+    pushFromFile("machine", resolveRulebookReadPath("machine", stateDir));
+  }
+  if (scope === "all" || scope === "repo") {
+    if (opts.repo) {
+      const key = normalizeRepoKey(opts.repo);
+      pushFromFile("repo", rulebookPath("repo", stateDir, key), key);
+    } else {
+      for (const f of listRepoRuleFiles(stateDir)) {
+        pushFromFile("repo", f.path, f.repo);
+      }
     }
   }
   return out;
@@ -103,6 +155,7 @@ function writeAtomic(path: string, text: string): void {
 export function addRule(
   rule: {
     scope: RuleScope;
+    repo?: string;
     id: string;
     title: string;
     body: string;
@@ -115,13 +168,18 @@ export function addRule(
   if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]{1,80}$/.test(rule.id)) {
     throw new Error(`Invalid rule id: ${rule.id}`);
   }
-  const p = rulebookPath(rule.scope, stateDir);
-  const readPath = resolveRulebookReadPath(rule.scope, stateDir);
-  mkdirSync(join(stateDir, "rules"), { recursive: true });
-  const existing = existsSync(readPath)
-    ? readFileSync(readPath, "utf8")
-    : `# ${rule.scope === "fleet" ? "Fleet" : "Machine"} Rules\n`;
-  if (parseRulebook(existing, rule.scope).some((r) => r.id === rule.id)) {
+  const repoKey = rule.scope === "repo" ? normalizeRepoKey(rule.repo ?? "") : undefined;
+  const p = rulebookPath(rule.scope, stateDir, repoKey);
+  const readPath = resolveRulebookReadPath(rule.scope, stateDir, repoKey);
+  mkdirSync(dirname(p), { recursive: true });
+  const heading =
+    rule.scope === "fleet"
+      ? "# Fleet Rules\n"
+      : rule.scope === "machine"
+        ? "# Machine Rules\n"
+        : `# Repo Rules (${repoKey})\n`;
+  const existing = existsSync(readPath) ? readFileSync(readPath, "utf8") : heading;
+  if (parseRulebook(existing, rule.scope, repoKey).some((r) => r.id === rule.id)) {
     throw new Error(`Rule already exists: ${rule.id}`);
   }
   const updated = rule.updated ?? new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
@@ -143,15 +201,17 @@ export function retireRule(
   scope: RuleScope,
   id: string,
   stateDir: string = resolveStateDir(),
+  repo?: string,
 ): boolean {
-  const p = resolveRulebookReadPath(scope, stateDir);
+  const repoKey = scope === "repo" ? normalizeRepoKey(repo ?? "") : undefined;
+  const p = resolveRulebookReadPath(scope, stateDir, repoKey);
   if (!existsSync(p)) return false;
   const text = readFileSync(p, "utf8");
   const updated = new Date().toISOString().replace(/\.\d{3}Z$/, "Z");
   let found = false;
   const blocks = text.split(/(?=^### )/m).map((block) => {
     if (!block.startsWith("### ")) return block;
-    const parsed = parseRulebook(block, scope)[0];
+    const parsed = parseRulebook(block, scope, repoKey)[0];
     if (!parsed || parsed.id !== id) return block;
     found = true;
     let next = block.replace(/^- status:\s*.*$/m, "- status: retired");
@@ -170,22 +230,27 @@ export function retireRule(
 
 export function validateRules(stateDir: string = resolveStateDir()): string[] {
   const errors: string[] = [];
-  const seen = new Map<string, RuleScope>();
-  for (const scope of ["fleet", "machine"] as RuleScope[]) {
-    const p = resolveRulebookReadPath(scope, stateDir);
-    if (!existsSync(p)) continue;
-    for (const r of parseRulebook(readFileSync(p, "utf8"), scope)) {
-      if (!r.id) errors.push(`${scope}: rule missing id (${r.title})`);
-      if (!r.body) errors.push(`${scope}/${r.id}: empty body`);
+  const seen = new Map<string, string>();
+  const checkFile = (label: string, scope: RuleScope, p: string, repoKey?: string): void => {
+    if (!existsSync(p)) return;
+    for (const r of parseRulebook(readFileSync(p, "utf8"), scope, repoKey)) {
+      if (!r.id) errors.push(`${label}: rule missing id (${r.title})`);
+      if (!r.body) errors.push(`${label}/${r.id}: empty body`);
       if (r.status !== "active" && r.status !== "retired") {
-        errors.push(`${scope}/${r.id}: invalid status '${r.status}'`);
+        errors.push(`${label}/${r.id}: invalid status '${r.status}'`);
       }
       if (seen.has(r.id)) {
-        errors.push(`duplicate rule id '${r.id}' in ${seen.get(r.id)} and ${scope}`);
+        errors.push(`duplicate rule id '${r.id}' in ${seen.get(r.id)} and ${label}`);
       } else {
-        seen.set(r.id, scope);
+        seen.set(r.id, label);
       }
     }
+  };
+
+  checkFile("fleet", "fleet", resolveRulebookReadPath("fleet", stateDir));
+  checkFile("machine", "machine", resolveRulebookReadPath("machine", stateDir));
+  for (const f of listRepoRuleFiles(stateDir)) {
+    checkFile(`repo:${f.repo}`, "repo", f.path, f.repo);
   }
   return errors;
 }
@@ -243,24 +308,29 @@ function flagValue(args: string[], name: string): string | undefined {
 function main(argv: string[]): void {
   const [cmd, ...rest] = argv;
   if (!cmd || cmd === "-h" || cmd === "--help") {
-    console.log("Usage: node rules.ts <list|add|retire|validate|sync> [options]");
+    console.log(
+      "Usage: node rules.ts <list|add|retire|validate|sync> [--scope fleet|machine|repo] [--repo <owner/repo>] [options]",
+    );
     return;
   }
   if (cmd === "list") {
     const scope = (flagValue(rest, "--scope") || "all") as RuleScope | "all";
+    const repo = flagValue(rest, "--repo");
     const includeRetired = rest.includes("--all");
-    const items = listRules(scope, { includeRetired });
+    const items = listRules(scope, { repo, includeRetired });
     if (rest.includes("--json")) {
       console.log(JSON.stringify(items, null, 2));
       return;
     }
     for (const r of items) {
-      console.log(`[${r.scope}] ${r.id} (${r.status}): ${r.title}`);
+      const label = r.repo ? `${r.scope}:${r.repo}` : r.scope;
+      console.log(`[${label}] ${r.id} (${r.status}): ${r.title}`);
     }
     return;
   }
   if (cmd === "add") {
     const scope = (flagValue(rest, "--scope") || "fleet") as RuleScope;
+    const repo = flagValue(rest, "--repo");
     const id = flagValue(rest, "--id");
     const title = flagValue(rest, "--title");
     const body = flagValue(rest, "--body");
@@ -269,6 +339,7 @@ function main(argv: string[]): void {
     }
     const p = addRule({
       scope,
+      repo,
       id,
       title,
       body,
@@ -280,9 +351,10 @@ function main(argv: string[]): void {
   }
   if (cmd === "retire") {
     const scope = (flagValue(rest, "--scope") || "fleet") as RuleScope;
+    const repo = flagValue(rest, "--repo");
     const id = flagValue(rest, "--id");
     if (!id) throw new Error("retire requires --id");
-    if (!retireRule(scope, id)) {
+    if (!retireRule(scope, id, undefined, repo)) {
       process.stderr.write(`rule not found: ${id}\n`);
       process.exitCode = 1;
       return;

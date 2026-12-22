@@ -5,42 +5,29 @@ description: Entry point and shared core for the master-of-puppets multi-agent s
 
 # Master of puppets
 
-If you use T3 Code, read [host routing](references/hosts/t3-code.md) first. Active host routing takes precedence over the coordination steps below.
+If you use T3 Code, read [t3-code.md](references/hosts/t3-code.md) first. If your setup uses Vector MCP, read [vector.md](references/vector.md).
 
-`master-of-puppets` is a suite of role-specific skills for coordinating coding
-agents on one machine or across linked machines. It supports both a simple
-single-coordinator setup and a hybrid fleet model:
+`master-of-puppets` coordinates coding agents on one machine or across linked machines with minimal ceremony: verified changes landing quickly, controlled from a single pane of glass.
 
-- **Simple model:** one `/coordinator` (or T3 workflow coordinator) + `/puppet`
-  workers (+ optional `/scout` watchers).
-- **Hybrid model:** optional `/master` (single user-facing front desk for
-  updates and approvals) + optional `/governor` (ambient fleet-ops daemon that
-  audits stalls, compliance, routing logs and workload balance) + stateless T3
-  workflow coordinator (or `/coordinator`) + `/puppet` (standing workstreams,
-  Goal workers and ephemeral tasks) + `/scout` (read-only watchers) + `/helper`
-  (on-demand capability threads).
+## Roles
 
-## Pick your role skill
-
-| Role | Skill | When to use |
+| Role | Skill | Purpose |
 | --- | --- | --- |
-| **Coordinator** | [`../coordinator/SKILL.md`](../coordinator/SKILL.md) (`/coordinator`) | Per-machine coordination: owns PR stacks, routing, Markdown rulebooks, verification, deploy requests and peer sync. Default when asked to coordinate a machine. |
-| **Master** | [`../master/SKILL.md`](../master/SKILL.md) (`/master`) | User-facing front desk (Updates & Decisions / Chief of Staff): Pending User Approvals ledger / Vector decisions, executive digests, verbatim decision routing and P0/P1 escalations. |
-| **Governor** | [`../governor/SKILL.md`](../governor/SKILL.md) (`/governor`) | Ambient fleet-ops daemon: workflow/routing-log health, transcript-level stall nudges, operational compliance and workload rebalancing. |
-| **Puppet** | [`../puppet/SKILL.md`](../puppet/SKILL.md) (`/puppet`) | Working session (standing `WS:`, dedicated `Goal:`, or ephemeral task): writes code, runs tests, and opens/delivers PRs. Mandatory when prompt starts with `MASTER-OF-PUPPETS ENROLLED`. |
-| **Scout** | [`../scout/SKILL.md`](../scout/SKILL.md) (`/scout`) | Read-only watcher on a schedule (`prod`, `release`, `host`, `prs`, `security`, `compliance`). Mandatory when prompt starts with `MASTER-OF-PUPPETS SCOUT ENROLLED`. |
-| **Helper** | [`../helper/SKILL.md`](../helper/SKILL.md) (`/helper`) | On-demand capability thread (browser, database, issue lookup, host-only access): stays idle between bounded calls, holds no PRs or recurring ticks. |
+| **Coordinator** | [`../coordinator/SKILL.md`](../coordinator/SKILL.md) | Routing, PR stack ordering, standing rules, and unblocking owners. On T3 Code with `~/.t3/workflows/mop/ROUTE.md`, the stateless workflow coordinator owns this automatically. |
+| **Master** | [`../master/SKILL.md`](../master/SKILL.md) | User-facing front desk: approvals, high-signal digests, P0/P1 escalations, and ad-hoc user requests. |
+| **Governor** | [`../governor/SKILL.md`](../governor/SKILL.md) | Lightweight scheduled watchdog: workflow/routing health, unsticking wedged threads, and flagging outages. |
+| **Puppet** | [`../puppet/SKILL.md`](../puppet/SKILL.md) | Working session (`WS:`, `Goal:`, or ephemeral task): writes code, verifies independently, and lands PRs. Mandatory when prompt starts with `MASTER-OF-PUPPETS ENROLLED`. |
+| **Scout** | [`../scout/SKILL.md`](../scout/SKILL.md) | Read-only watcher on a schedule (`prod`, `release`, `host`, `prs`, `security`). Mandatory when prompt starts with `MASTER-OF-PUPPETS SCOUT ENROLLED`. |
+| **Helper** | [`../helper/SKILL.md`](../helper/SKILL.md) | On-demand capability thread (browser, DB proxy, issue lookup, host-only access): idle between bounded calls, holds no PRs or schedules. |
 
-If the user invoked `/master-of-puppets` directly to coordinate a machine,
-follow [`../coordinator/SKILL.md`](../coordinator/SKILL.md).
+If invoked directly to coordinate a machine, follow [`../coordinator/SKILL.md`](../coordinator/SKILL.md).
 
-## Shared core files
+## Externalized rules & state
 
-State lives in `$MOP_STATE_DIR` (default `~/.local/state/master-of-puppets`).
+State lives in `$MOP_STATE_DIR` (default `~/.local/state/master-of-puppets`). Policy choices (PR/verification order, approval gates, routing topology, cadences, reporting time zone, optional tool integrations) live in externalized Markdown rulebooks rather than hardcoded in skills:
 
-- `scripts/rules.ts` — manage Markdown standing rules (`rules/FLEET.md`, `rules/machine.md`)
-- `scripts/memory.ts` — manage durable notes and checkpoints (`notes/`)
-- `scripts/install.py`, `scripts/verify_install.py` — skill sync, state-dir migration, workflow deployment, and SHA verification
-- `references/hosts/t3-workflows/` — stateless T3 workflow coordinator (`coordinator.ts`, `mop/core.ts`, `mop/coord.py`)
-- `references/` — protocol, rules, hosts, handoff, scouts, vector, optional integrations
-- `tests/` — `node --test` and `python3 -I -B -m unittest discover -s skills/master-of-puppets/tests`
+- `scripts/rules.ts` — manage active/retired standing rules across `rules/FLEET.md` (fleet-wide), `rules/machine.md` (host overrides), and `rules/repos/<owner--repo>.md` (repository-specific rules).
+- `scripts/memory.ts` — manage durable notes/checkpoints (`notes/`).
+- `scripts/install.py`, `scripts/verify_install.py` — skill sync, workflow deployment, and install verification.
+- `references/hosts/t3-workflows/` — stateless T3 workflow coordinator (`coordinator.ts`, `mop/core.ts`, `mop/coord.py`).
+- `references/` — host guides, protocol, rules, handoff, scouts, vector, optional integrations.

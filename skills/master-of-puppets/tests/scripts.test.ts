@@ -12,7 +12,14 @@ import {
   listNotes,
   setNote,
 } from "../scripts/memory.ts";
-import { addRule, listRules, retireRule, rulebookPath, validateRules } from "../scripts/rules.ts";
+import {
+  addRule,
+  listRules,
+  normalizeRepoKey,
+  retireRule,
+  rulebookPath,
+  validateRules,
+} from "../scripts/rules.ts";
 
 test("memory.ts reads, writes, appends, lists, and deletes notes with key validation", () => {
   const dir = mkdtempSync(join(tmpdir(), "mop-mem-"));
@@ -88,6 +95,41 @@ test("rules.ts adds, lists, retires, and validates fleet and machine Markdown ru
     assert.equal(listRules("fleet", { stateDir: dir }).length, 0);
     assert.equal(listRules("fleet", { stateDir: dir, includeRetired: true }).length, 1);
     assert.equal(rulebookPath("fleet", dir), join(dir, "rules", "FLEET.md"));
+    assert.deepEqual(validateRules(dir), []);
+
+    // Repo-scoped rules (rules/repos/<owner--repo>.md)
+    assert.equal(normalizeRepoKey("owner/example-app.git"), "owner--example-app");
+    assert.throws(() => normalizeRepoKey("../escape"), /Invalid repo key/);
+    addRule(
+      {
+        scope: "repo",
+        repo: "owner/example-app",
+        id: "r-app-migrations",
+        title: "Require approval for DB migrations",
+        body: "Record a decision before merging schema migrations.",
+      },
+      dir,
+    );
+    addRule(
+      {
+        scope: "repo",
+        repo: "owner/other-repo",
+        id: "r-other-docs",
+        title: "Skip heavy E2E for docs-only PRs",
+        body: "Run lint only for markdown changes.",
+      },
+      dir,
+    );
+    assert.equal(
+      rulebookPath("repo", dir, "owner/example-app"),
+      join(dir, "rules", "repos", "owner--example-app.md"),
+    );
+    assert.equal(listRules("repo", { stateDir: dir, repo: "owner/example-app" }).length, 1);
+    assert.equal(listRules("all", { stateDir: dir, repo: "owner/example-app" }).length, 2); // machine + example-app
+    assert.equal(listRules("all", { stateDir: dir }).length, 3); // machine + both repos
+    assert.deepEqual(validateRules(dir), []);
+    assert.equal(retireRule("repo", "r-app-migrations", dir, "owner/example-app"), true);
+    assert.equal(listRules("repo", { stateDir: dir, repo: "owner/example-app" }).length, 0);
     assert.deepEqual(validateRules(dir), []);
   } finally {
     rmSync(dir, { recursive: true, force: true });

@@ -6,7 +6,7 @@ Agent skills and a stateless T3 workflow coordinator for orchestrating coding-ag
 
 - **Stateless workflow coordinator** ([t3-workflows/README.md](skills/master-of-puppets/references/hosts/t3-workflows/README.md)): `coordinator.ts`, `mop/core.ts`, and `mop/coord.py` handle routing (`ROUTING.md` + workflow store), PR verification, standing-rule enforcement (`rules/fleet.md`, `rules/machine.md`), optional Vector MCP decisions/webhooks ([vector.md](skills/master-of-puppets/references/vector.md)), and single-hub remote intake (`intakeUrl`).
 - **Slim local state** (`$MOP_STATE_DIR`, default `~/.local/state/master-of-puppets`):
-  - [rules.ts](skills/master-of-puppets/scripts/rules.ts) — manage active/retired Markdown standing rules in `rules/fleet.md` and `rules/machine.md`.
+  - [rules.ts](skills/master-of-puppets/scripts/rules.ts) — manage active/retired Markdown standing rules in `rules/FLEET.md` (fleet-wide), `rules/machine.md` (host overrides), and `rules/repos/<owner--repo>.md` (repository-specific rules).
   - [memory.ts](skills/master-of-puppets/scripts/memory.ts) — durable Markdown notes and checkpoints in `notes/`.
   - [install.py](skills/master-of-puppets/scripts/install.py) & [verify_install.py](skills/master-of-puppets/scripts/verify_install.py) — migrate legacy `~/.local/state/machine-leases` → `~/.local/state/master-of-puppets`, sync skill copies (including Antigravity real copies), deploy `~/.t3/workflows/`, and verify installed commits.
 - **Zero background daemon, zero port `4720`, zero machine-lease locks.**
@@ -61,9 +61,10 @@ Pass `--via-npx` to run `npx skills add` before syncing copies, `--copy-skills <
 ## Scripts
 
 ```bash
-# Manage standing rules ($MOP_STATE_DIR/rules/{fleet,machine}.md)
-node skills/master-of-puppets/scripts/rules.ts list
+# Manage standing rules ($MOP_STATE_DIR/rules/{FLEET,machine}.md and rules/repos/<owner--repo>.md)
+node skills/master-of-puppets/scripts/rules.ts list [--repo owner/repo]
 node skills/master-of-puppets/scripts/rules.ts add --scope fleet --id r-example --title "Title" --body "Rule body"
+node skills/master-of-puppets/scripts/rules.ts add --scope repo --repo owner/repo --id r-repo-example --title "Title" --body "Repo rule body"
 node skills/master-of-puppets/scripts/rules.ts retire --scope fleet --id r-example
 node skills/master-of-puppets/scripts/rules.ts validate
 
