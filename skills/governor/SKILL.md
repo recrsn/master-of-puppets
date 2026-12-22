@@ -140,6 +140,15 @@ Run each pass quietly and systematically:
      successor rotation at the next safe boundary (updating `ROUTING.md` /
      `coord.py puppet upsert` / role routes and retiring the predecessor's
      schedule once the successor confirms takeover).
+   - **Parallelism & juggling compliance:** check active workstreams for
+     serial juggling (`openPullRequestCount >= 2` excluding held PRs, or
+     multiple unrelated queued items handled serially instead of using
+     `delegate_task(isolation: "worktree")` for intra-PR parallel slices or
+     requesting a Coordinator-spawned ephemeral `worktree` thread for
+     independent side-tasks) and for dropped/forgotten PRs or tasks left
+     unwatched or stale while switching context. Proactively nudge violating
+     workstreams back onto the right path (delegate/split and restore PR
+     watches).
    - **Operational & rulebook compliance (default owner):** catch missing
      `DEPLOY REQUEST`s, violations of active fleet/machine PR and verification
      workflow rules, unquoted approval claims, or standing user directives broadcast

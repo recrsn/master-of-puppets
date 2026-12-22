@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
@@ -89,6 +89,38 @@ test("rules.ts adds, lists, retires, and validates fleet and machine Markdown ru
     assert.equal(listRules("fleet", { stateDir: dir, includeRetired: true }).length, 1);
     assert.equal(rulebookPath("fleet", dir), join(dir, "rules", "FLEET.md"));
     assert.deepEqual(validateRules(dir), []);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("rules.ts and memory.ts execute main() when invoked via symlinked paths", () => {
+  const dir = mkdtempSync(join(tmpdir(), "mop-sym-"));
+  try {
+    const scriptsDir = fileURLToPath(new URL("../scripts", import.meta.url));
+    const linkDir = join(dir, "linked-scripts");
+    symlinkSync(scriptsDir, linkDir);
+
+    const rulesRes = spawnSync(process.execPath, [join(linkDir, "rules.ts"), "validate"], {
+      env: { ...process.env, MOP_STATE_DIR: dir },
+      encoding: "utf8",
+    });
+    assert.equal(rulesRes.status, 0);
+    assert.equal(rulesRes.stdout.trim(), "ok");
+
+    const memSet = spawnSync(process.execPath, [join(linkDir, "memory.ts"), "set", "sym-note", "hello"], {
+      env: { ...process.env, MOP_STATE_DIR: dir },
+      encoding: "utf8",
+    });
+    assert.equal(memSet.status, 0);
+    assert.match(memSet.stdout.trim(), /sym-note\.md$/);
+
+    const memGet = spawnSync(process.execPath, [join(linkDir, "memory.ts"), "get", "sym-note"], {
+      env: { ...process.env, MOP_STATE_DIR: dir },
+      encoding: "utf8",
+    });
+    assert.equal(memGet.status, 0);
+    assert.equal(memGet.stdout.trim(), "hello");
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
