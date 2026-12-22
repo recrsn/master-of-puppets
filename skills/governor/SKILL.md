@@ -176,7 +176,18 @@ Run each pass quietly and systematically:
      consecutive passes with no standing standby mandate. Send a consolidation
      or cleanup directive to the owning coordinator. Respect any explicit
      user-mandated standing standby streams.
-4. **Be surgical.** Never interrupt healthy in-flight work. Never send a nudge
+4. **Weekly Operating-Model Review (every 7 days):** the fleet's operating model
+   (warm workstreams vs. ephemeral overflow, delegation ratios, coordinator
+   routing model, and active workflow experiments) is explicitly **iterative
+   and not set in stone**. Run a dedicated weekly review every 7 days using a
+   frontier reasoning model permitted by the active fleet rulebook (never a
+   lightweight model): evaluate the past 7 days of live telemetry (delivery
+   speed, burst turnaround, thread bloat/rotations, PR split-brain count,
+   coordinator model cost/accuracy, parallelism compliance, stuck/wedged
+   threads, and current experiment outcomes) and deliver a concrete
+   **Keep / Adapt / Revert / Pivot** recommendation (including proposed
+   workflow or model changes) to Master and Vector for user review/approval.
+5. **Be surgical.** Never interrupt healthy in-flight work. Never send a nudge
    when a thread is actively running or cleanly waiting on an external gate
    (such as CI or human review). Avoid ack-of-ack echo loops.
 
