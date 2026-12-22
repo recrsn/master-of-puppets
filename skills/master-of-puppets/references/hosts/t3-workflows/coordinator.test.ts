@@ -1244,8 +1244,9 @@ test("hybrid route-or-spawn prompt, ephemeral launch_thread defaults, and option
   assert.match(prompt, /Strict 1 PR \/ 1 incident = 1 owner/);
   assert.match(prompt, /Warm standing WS by default/);
   assert.match(prompt, /Open-PR counts and cross-domain edges are NOT automatic triggers/);
-  assert.match(prompt, /feature sub-workstream/);
-  assert.match(prompt, /Goals \(`role: "goal"`\) are user-initiated ONLY/);
+  assert.match(prompt, /feature sub-workstream/i);
+  assert.match(prompt, /Large, multi-PR user goal/);
+  assert.match(prompt, /Never spawn `role: "goal"` autonomously/);
 
   // Ephemeral launch defaults worktree to origin/main and tags notes + notification
   const ephPlan = planExecution(
