@@ -1243,6 +1243,7 @@ test("hybrid route-or-spawn prompt, ephemeral launch_thread defaults, and option
   assert.match(prompt, /t3_thread_list.*settled: false/);
   assert.match(prompt, /Strict 1 PR \/ 1 incident = 1 owner/);
   assert.match(prompt, /openPullRequestCount <= 1/);
+  assert.match(prompt, /Already owning 1 open PR is NOT by itself a reason to overflow/);
   assert.match(prompt, /openPullRequestCount >= 2/);
   assert.match(prompt, /Goals \(`role: "goal"`\) are user-initiated ONLY/);
 

@@ -287,9 +287,10 @@ raw failures; never weaken tests or rerun flakes to green.
 
 ## 6. Delegate independent work and request new tasks
 
-**Workstream sizing check (3 rules):** evaluate incoming scope before starting or delegating:
-1. **1 PR / <1 day** → handle directly in your thread, or delegate bounded **intra-PR** parallel slices via subagents / `delegate_task` (`isolation: "worktree"` for disjoint edits) where you integrate into one PR. Because delegated children cannot call `watch_pull_request`, do not use subagents to juggle multiple unrelated PRs in one parent thread.
-2. **Independent side-fix or burst while already mid-PR** → send a `TASK REQUEST` to the coordinator so it spawns a top-level **ephemeral `worktree` thread** (`origin/main`) that owns its own `watch_pull_request` and settles on merge.
+**Workstream sizing & delegation order (3 rules):** evaluate incoming scope in this exact order:
+1. **In-domain work that fits in one PR (while holding `<= 1` open PR)** → keep ownership in your workstream. Run it directly, or delegate it to a `delegate_task` (`isolation: "worktree"`) subagent when your checkout is occupied or parallel work helps, while you keep ownership of the PR and its `watch_pull_request`. Already owning 1 open PR is **never** by itself a reason to overflow (the warm-WS limit is `<= 1` open PR).
+   - *Worked example:* A frontend workstream currently holds 1 open PR and receives a bounded in-domain task (e.g., merging a settings page into an existing settings tab). It keeps ownership and spawns a `delegate_task(isolation: "worktree")` subagent rather than sending a `TASK REQUEST` to the coordinator for an ephemeral thread.
+2. **Overflow to a Coordinator ephemeral `worktree` thread (`TASK REQUEST`)** → use ONLY for **cross-domain work**, OR when you already hold **`>= 2` open PRs** (excluding held PRs), OR when the task needs independent top-level isolation/lifecycle that a subagent cannot provide (such as a separate long-lived PR watch alongside 2+ active PRs).
 3. **Multi-PR, multi-day ambitious end-to-end initiative with a measurable target** → propose a dedicated **Goal** via Vector `record_decision` (or to Master/the user); only explicit user approval creates a `Goal:` thread.
 
 Start subagents when two or more parts of your assignment can proceed
