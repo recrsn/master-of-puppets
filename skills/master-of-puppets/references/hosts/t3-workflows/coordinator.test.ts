@@ -1225,3 +1225,60 @@ test("buildLaunchNotification routes launch notices to Vector update when Vector
   assert.match(src, /"notify-launched-vector"/);
   assert.match(src, /recordVectorItemHttp\(/);
 });
+
+test("hybrid route-or-spawn prompt, ephemeral launch_thread defaults, and optional launchModel", () => {
+  const { config, state } = fixture({
+    launchModel: {
+      instanceId: "claudeAgent",
+      model: "claude-sonnet-5-6",
+      options: { effort: "medium" },
+    },
+  });
+  const cfg = validateConfig(config);
+  assert.equal(cfg.launchModel.model, "claude-sonnet-5-6");
+  assert.equal(cfg.launchModel.instanceId, "claudeAgent");
+
+  const prompt = buildDecisionPrompt(config, state, { from: "watch", message: "Burst alert" });
+  assert.match(prompt, /Hybrid Route-or-Spawn rules/);
+  assert.match(prompt, /t3_thread_list.*settled: false/);
+  assert.match(prompt, /Strict 1 PR \/ 1 incident = 1 owner/);
+  assert.match(prompt, /openPullRequestCount <= 1/);
+  assert.match(prompt, /openPullRequestCount >= 2/);
+  assert.match(prompt, /Goals \(`role: "goal"`\) are user-initiated ONLY/);
+
+  // Ephemeral launch defaults worktree to origin/main and tags notes + notification
+  const ephPlan = planExecution(
+    config,
+    state,
+    { from: "watch", message: "CI flake on test suite" },
+    {
+      action: "launch_thread",
+      puppetName: "ci-flake-auth-test",
+      role: "ws",
+      ephemeral: true,
+      topics: ["ci", "flake"],
+      title: "Fix flaky auth test",
+      prompt: "Fix flaky auth test and unregister when merged.",
+    },
+  );
+  assert.equal(ephPlan.kind, "launch_thread");
+  assert.equal(ephPlan.launch.ephemeral, true);
+  assert.equal(ephPlan.launch.worktree, "origin/main");
+  assert.match(ephPlan.launch.notes, /ephemeral/i);
+
+  const vecCfg = validateConfig({
+    space: "demo",
+    project: "/example/repo",
+    vector: { enabled: true, url: "http://127.0.0.1:4310" },
+  });
+  const ephNotif = buildLaunchNotification(vecCfg, ephPlan.launch, "thread-eph-1");
+  assert.equal(ephNotif.kind, "vector_update");
+  assert.match(ephNotif.item.title, /Launched ephemeral ws 'ci-flake-auth-test'/);
+  assert.match(ephNotif.item.summary, /worktree=origin\/main/);
+  assert.equal(ephNotif.item.metadata.ephemeral, true);
+
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /ephemeral: optBool/);
+  assert.match(src, /startFromOrigin: true/);
+  assert.match(src, /cfg\.launchModel\?\.model/);
+});

@@ -337,6 +337,7 @@ function deliver(cfg, label, messages, runId) {
 function launchThread(cfg, launch, runId) {
   return Effect.gen(function* () {
     const launchEnv = normalizeEnvironment(launch.environment, cfg.environment);
+    const lm = cfg.launchModel?.model ? cfg.launchModel : null;
     if (launchEnv) {
       const started = yield* agent("launch-" + launch.puppetName, {
         project: cfg.project,
@@ -349,12 +350,22 @@ function launchThread(cfg, launch, runId) {
             environmentId: launchEnv,
             project: launch.project,
             title: launch.title,
-            prompt: launch.prompt,
+            message: launch.prompt,
+            ...(lm
+              ? {
+                  modelSelection: {
+                    ...(lm.instanceId ? { instanceId: lm.instanceId } : {}),
+                    model: lm.model,
+                    ...(lm.options ? { options: lm.options } : {}),
+                  },
+                }
+              : {}),
             ...(launch.worktree
               ? {
                   workspaceStrategy: {
                     type: "worktree",
                     baseRef: launch.worktree,
+                    startFromOrigin: true,
                     ...(launch.branch ? { branch: launch.branch } : {}),
                   },
                 }
@@ -371,12 +382,26 @@ function launchThread(cfg, launch, runId) {
       "launch-" + launch.puppetName,
       json,
       Effect.tryPromise(async () => {
+        const modelArgs = [];
+        if (lm?.model) {
+          if (lm.instanceId) modelArgs.push("--provider", lm.instanceId);
+          modelArgs.push("--model", lm.model);
+          if (lm.options && typeof lm.options === "object") {
+            const entries = Array.isArray(lm.options)
+              ? lm.options.map((o) => [o.id, o.value])
+              : Object.entries(lm.options);
+            for (const [k, v] of entries) {
+              if (k && v !== undefined && v !== null) modelArgs.push("--option", `${k}=${v}`);
+            }
+          }
+        }
         const args = [
           "thread",
           "start",
           "--json",
           "--title",
           launch.title,
+          ...modelArgs,
           ...(launch.worktree ? ["--worktree", launch.worktree] : []),
           ...(launch.branch ? ["--branch", launch.branch] : []),
           launch.project,
@@ -460,6 +485,7 @@ const decisionSchema = Schema.Struct({
   targetEnvironment: optNullableStr,
   puppetName: optStr,
   role: optStr,
+  ephemeral: optBool,
   topics: optStrArr,
   project: optStr,
   environment: optNullableStr,

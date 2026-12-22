@@ -301,21 +301,11 @@ message and prints your host's app route to send it by; send it there.
   verifier preference. Check that the evidence establishes each requested result
   before relaying it, and preserve failed checks in the report. See
   [Independent verification](../master-of-puppets/references/protocol.md#independent-verification).
-- **Where new work goes**, in this order:
-  1. Find the owner with `who --text` or `roster`. When a domain has a
-     [Goal worker](#goal-protocol), route new domain investigations to the
-     standing workstream unless they belong to the Goal worker's assigned
-     scope. If the roster still points to the former standing owner, use
-     the agreed handoff to correct the route. Ask the owner to start subagents
-     for independent investigations or disjoint implementation slices and to
-     integrate their results. Follow
-     [puppet section 6](../puppet/SKILL.md#6-delegate-independent-work-and-request-new-tasks)
-     for checkout isolation, project rules and BUILD leases.
-  2. Ephemeral or parallel work with an end: a delegated child (a subagent or
-     a delegated task), not a new top-level session.
-  3. A workstream that no owner covers: one new top-level session, enrolled
-     with its own `--stream`. Never start several for one stream; when
-     streams overlap, merge them and hand the work to one owner.
+- **Where new work goes** (hybrid warm-WS + ephemeral-worktree model), in this order:
+  1. **Strict 1 PR / 1 incident = 1 owner:** if an active thread already owns that PR or incident, route to it.
+  2. **Warm standing workstream when free:** find the domain owner with `who --text`, `roster`, or `ROUTING.md`. When a domain has a warm standing workstream (`ws`) that is available (`!running`, `<=1` open PR), route there to preserve domain context; route new domain alerts to the standing `ws` rather than an active [Goal worker](#goal-protocol) unless that goal is in its post-deploy monitoring phase. Inside a task, the owner delegates independent **intra-PR** slices to subagents ([puppet section 6](../puppet/SKILL.md#6-delegate-independent-work-and-request-new-tasks)).
+  3. **Ephemeral `worktree` overflow when busy or isolated:** when the matching warm `ws` is busy (`running` or `>=2` open PRs) during a burst, or for isolated one-offs/flakes or domains without a warm standing `ws`, spawn a top-level **ephemeral `worktree` thread** (`origin/main`) that owns `watch_pull_request` independently and unregisters/settles on merge.
+  4. **Goals (`role: "goal"`) are user-initiated ONLY:** start a dedicated Goal thread only on explicit user approval for a long-running, ambitious end-to-end multi-PR initiative — never autonomously for alerts, flakes, or unbounded standing queues.
 - **TASK REQUEST and `<KIND> REQUEST`**: only coordinators start top-level sessions; on `TASK REQUEST — <member> — <task> — <why> — PRs ...`, decide,
   and when it should run, enroll and start it as above (the new session answers
   to you, not to the member). Machine or project workflow files

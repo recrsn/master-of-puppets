@@ -151,6 +151,15 @@ export function validateConfig(config) {
           },
         }
       : {}),
+    ...(config.launchModel
+      ? {
+          launchModel: {
+            instanceId: config.launchModel.instanceId,
+            model: config.launchModel.model,
+            options: config.launchModel.options,
+          },
+        }
+      : {}),
     verifier: {
       project: config.verifier?.project ?? config.project,
       instanceId: config.verifier?.instanceId,
@@ -371,6 +380,13 @@ export function buildDecisionPrompt(
     "You are a stateless coordinator decision agent. Read ROUTING.md (maintained by Master) and Standing Rules below, classify the incoming message into exactly ONE action, send any message deliveries directly via t3_thread_send, then submit structured JSON via t3_submit_output. Do not run shell commands or edit files.",
     ...(routingPath ? ["Source of truth: " + routingPath] : []),
     "",
+    "Hybrid Route-or-Spawn rules (read-only live check before routing/spawning):",
+    "- Before choosing between `route_work`, `scout_alert`, and `launch_thread` for a new work item, bug, flake, or alert, call read-only `t3_thread_list` (`settled: false`, `limit: 50`) to inspect live unsettled threads (`status`, `openPullRequestCount`, `pullRequests`, `title`).",
+    "- **Strict 1 PR / 1 incident = 1 owner:** If an unsettled thread already owns that exact PR, incident, or Vector alert (`alt_...`), ALWAYS route to that existing owner (`route_work` / `scout_alert`). Never spawn a duplicate owner.",
+    "- **Warm standing WS when free:** When a matching active standing workstream (`role: \"ws\"`) exists and is free (`status !== \"running\"` and `openPullRequestCount <= 1`), OR when ROUTING.md designates a serialized owner for that request type (e.g. a release train), route to that warm standing WS to preserve domain context.",
+    "- **Overflow-spawn ephemeral worktree thread (`launch_thread` with `ephemeral: true`):** When the matching warm WS is **busy** (`status === \"running\"` or `openPullRequestCount >= 2`) on an independent task/burst, OR when ROUTING.md routes an isolated one-off/flake or unowned domain to ephemeral threads, choose `launch_thread` with `role: \"ws\"`, `ephemeral: true`, `worktree: \"origin/main\"`, a descriptive lowercase `puppetName`, and a self-contained `prompt` that includes: (1) full task/alert details (including any Vector `alt_...` itemId and `update_item` acknowledged→resolved / `FALSE POSITIVE:` instructions), (2) instruction to own `watch_pull_request` through merge under active standing rules, and (3) instruction to unregister (`coord.py puppet remove <puppetName>`) and settle once its PR merges or alert resolves.",
+    "- **Goals (`role: \"goal\"`) are user-initiated ONLY:** NEVER spawn `role: \"goal\"` autonomously for alerts, bugs, flakes, or standing queues. Only launch a `goal` thread on an explicit user request/approval for a long-running, ambitious end-to-end multi-PR initiative.",
+    "",
     "Direct delivery rules:",
     "- For send actions (enforce_rule, escalate_master, route_work, scout_alert, deployment_watch), call t3_thread_send directly for each recipient using exact parameter names { threadId, environmentId? (omit for local threads), mode: \"auto\", clientRequestId: \"" + (runId ? "coord-" + runId + "-<index>" : "coord-<runId>-<index>") + "\" (index 0, 1, ...), message: \"[Coordinator ...] ...\" } — always pass `message` (never `text`) and `environmentId` (never `environment`, omit for local threads) to t3_thread_send.",
     "- Wait for every t3_thread_send call (including any retry) to complete and return BEFORE calling t3_submit_output — never call t3_submit_output in parallel with t3_thread_send.",
@@ -406,7 +422,7 @@ export function buildDecisionPrompt(
         : "Send directly to Master via t3_thread_send (mode: \"auto\") and report it in deliveries.") +
       " Never use escalate_master to ask Master whether to enforce an existing standing rule — use enforce_rule instead.",
     "3. route_work — work item or directive from master; send directly via t3_thread_send (mode: \"auto\") to the matching active WS/Goal per ROUTING.md and report it in deliveries (also supply targetPuppet and/or targetThread). Never route a message back to the sender's own thread (use enforce_rule to reply with a standing-rule directive, or noop if no action is needed). If no active owner matches or the owner is parked, use escalate_master instead.",
-    "4. launch_thread — request to start a new Goal, WS, or Scout thread (workflow executes launch). Supply puppetName (lowercase slug), role (goal|ws|scout), topics, project, title, prompt, and optional environment (omit for local host)/worktree/branch/notes.",
+    "4. launch_thread — start a new thread (workflow executes launch): either an explicit launch request for a new Goal/WS/Scout, OR an autonomous ephemeral overflow spawn (`role: \"ws\"`, `ephemeral: true`, `worktree: \"origin/main\"`) when a warm WS is busy/mid-PR or ROUTING.md designates ephemeral handling for isolated one-offs/flakes. Supply puppetName (lowercase slug), role (goal|ws|scout; `goal` ONLY on explicit user request/approval), topics, project, title, prompt, and optional ephemeral (boolean)/environment (omit for local host)/worktree/branch/notes.",
     "5. scout_alert — alert from a scout; send directly via t3_thread_send (mode: \"auto\") to the matching active standing workstream (role=ws) and report it in deliveries (also supply targetPuppet, severity P0|P1|P2, and notifyMaster). Do NOT route production incidents or scout alerts to active goal threads (role=goal) unless the goal is explicitly in its post-deploy monitoring phase and the alert directly concerns its monitored rollout. " +
       (cfg.vector?.enabled
         ? "For P0/P1 or when no active owner exists, call vector `record_alert` (set `waitForDecision: false`) instead of messaging Master."
@@ -692,19 +708,29 @@ function resolveTarget(cfg, st, decision) {
     );
     const environment = normalizeEnvironment(decision.environment, cfg.environment);
     requireThat(environment === undefined || validId(environment), "Invalid launch environment");
+    const ephemeral = decision.ephemeral === true;
+    const worktree = decision.worktree || (ephemeral ? "origin/main" : undefined);
+    const rawNotes = typeof decision.notes === "string" ? decision.notes.trim() : "";
+    const notes =
+      ephemeral && !rawNotes.toLowerCase().includes("ephemeral")
+        ? rawNotes
+          ? "ephemeral; " + rawNotes
+          : "ephemeral; settle and remove from coordinator state once done"
+        : rawNotes;
     return {
       kind: "launch_thread",
       launch: {
         puppetName: decision.puppetName,
         role: decision.role,
+        ephemeral,
         topics: cleanTopics(decision.topics),
         project: decision.project || cfg.project,
         environment,
         title: decision.title || decision.puppetName,
         prompt: decision.prompt.trim(),
-        worktree: decision.worktree || undefined,
+        worktree,
         branch: decision.branch || undefined,
-        notes: decision.notes || "",
+        notes,
       },
       deliveries: [],
     };
@@ -1054,22 +1080,26 @@ export function buildVectorAlertIntakePayload(webhookBody, fallbackKey = "vector
 
 export function buildLaunchNotification(cfg, launch, threadId) {
   const topics = Array.isArray(launch?.topics) ? launch.topics : [];
+  const roleLabel = launch?.ephemeral ? "ephemeral " + launch.role : launch.role;
   const text =
     "[Coordinator launched " +
-    launch.role +
+    roleLabel +
     " '" +
     launch.puppetName +
     "'] thread=" +
     threadId +
     (launch.environment ? " env=" + launch.environment : "") +
+    (launch.worktree ? " worktree=" + launch.worktree : "") +
     (topics.length ? " topics=" + topics.join(",") : "") +
-    ". Update ROUTING.md if needed.";
+    (launch?.ephemeral
+      ? ". Ephemeral thread — will settle and unregister when done."
+      : ". Update ROUTING.md if needed.");
   if (cfg?.vector?.enabled && !cfg.vector.fallbackToMaster) {
     return jsonSafe({
       kind: "vector_update",
       item: {
         kind: "update",
-        title: "Launched " + launch.role + " '" + launch.puppetName + "'",
+        title: "Launched " + roleLabel + " '" + launch.puppetName + "'",
         summary: text,
         category: "ops",
         severity: "info",
@@ -1078,8 +1108,10 @@ export function buildLaunchNotification(cfg, launch, threadId) {
         metadata: {
           puppetName: launch.puppetName,
           role: launch.role,
+          ephemeral: Boolean(launch?.ephemeral),
           threadId,
           ...(launch.environment ? { environment: launch.environment } : {}),
+          ...(launch.worktree ? { worktree: launch.worktree } : {}),
           topics,
         },
       },

@@ -124,10 +124,13 @@ Run each pass quietly and systematically:
    - **Silent stalls and watch drift:** an active thread stalled after a rate
      limit, transient failure, or dropped PR watch. Nudge it to resume and
      re-verify its watches.
-   - **Finished ephemeral lanes:** flag completed ephemeral or Goal threads
-     that have not sent `LEAVE` or settled to the owning coordinator. Leave
-     routine clean-worktree fast-forwards (`--refresh-idle-worktrees`) and
-     routine roster `STATUS?` checks to the coordinator.
+   - **Finished ephemeral lanes & PR split-brain (`1 PR = 1 owner`):** audit
+     unsettled threads for duplicate PR ownership across threads (target: `0`
+     split-brain PRs) and settle/unregister completed Coordinator-spawned
+     ephemeral `worktree` threads (or flag finished Goal threads) once their
+     PRs merge or close and their worktrees are clean. Leave routine
+     clean-worktree fast-forwards (`--refresh-idle-worktrees`) and routine
+     roster `STATUS?` checks to the coordinator.
    - **Weekly successor rotation (`>= 7 days` old):** every long-running fleet
      thread — standing workstreams, long-running goals, scouts, helpers,
      master, thread coordinators, and the governor itself — must hand off to a

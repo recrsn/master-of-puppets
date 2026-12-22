@@ -287,6 +287,11 @@ raw failures; never weaken tests or rerun flakes to green.
 
 ## 6. Delegate independent work and request new tasks
 
+**Workstream sizing check (3 rules):** evaluate incoming scope before starting or delegating:
+1. **1 PR / <1 day** → handle directly in your thread, or delegate bounded **intra-PR** parallel slices via subagents / `delegate_task` (`isolation: "worktree"` for disjoint edits) where you integrate into one PR. Because delegated children cannot call `watch_pull_request`, do not use subagents to juggle multiple unrelated PRs in one parent thread.
+2. **Independent side-fix or burst while already mid-PR** → send a `TASK REQUEST` to the coordinator so it spawns a top-level **ephemeral `worktree` thread** (`origin/main`) that owns its own `watch_pull_request` and settles on merge.
+3. **Multi-PR, multi-day ambitious end-to-end initiative with a measurable target** → propose a dedicated **Goal** via Vector `record_decision` (or to Master/the user); only explicit user approval creates a `Goal:` thread.
+
 Start subagents when two or more parts of your assignment can proceed
 independently. For example, have one trace a request through the code while
 another checks read-only logs or SQL, or divide an audit by component.

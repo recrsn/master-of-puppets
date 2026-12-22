@@ -3,15 +3,20 @@
 Optional local coordinator workflow for T3 Code. One installation per machine.
 Each incoming message starts a durable workflow run that reads live routing
 rules from `ROUTING.md` (maintained by Master) plus tracked puppet state,
-uses a cheap stateless decision model (default: Claude Haiku at low effort) to
-choose one of the supported actions, and executes it deterministically.
+uses a stateless decision model (configurable; e.g. Claude Sonnet for hybrid
+route-or-spawn, or Claude Haiku for simple static routing) to inspect live
+unsettled threads (`t3_thread_list` with `settled: false`), choose one of the
+supported actions, and execute it deterministically.
 
 ## What it handles
 
 1. **Standing-rule enforcement (`enforce_rule`)** → when a sender violates, omits, or asks about something already settled by `ROUTING.md` or live standing rulebooks (`rules/FLEET.md`, `rules/machine.md`, or configured `rulesFiles`), reply directly to the sender (or owning WS/Goal) with the corrective directive and rule ID — without escalating to Master.
 2. **Blocker or needs decision (`escalate_master`)** → escalate genuine blockers or decisions not settled by standing rules to Master (`t3 thread send` locally, or linked `t3_thread_send` via MCP when Master is on another environment).
-3. **Work item from Master (`route_work`)** → route to the matching active WS / Goal per `ROUTING.md` and live puppet state (bounce to Master if unroutable or parked).
-4. **Goal / WS / Scout launch op (`launch_thread`)** → directly start the thread (`t3 thread start` locally, or linked `t3_thread_launch` via MCP), register the new puppet and its topics in live state, and notify Master so `ROUTING.md` stays up to date.
+3. **Hybrid work routing (`route_work` / `launch_thread`)** → inspect live unsettled threads (`t3_thread_list` with `settled: false`) and enforce strict **1 PR / 1 incident = 1 owner**:
+   - Route to an existing thread if it already owns that PR/incident, or to a matching warm standing workstream (`role: "ws"`) when it is free (`status !== "running"` and `openPullRequestCount <= 1`).
+   - Overflow-spawn a top-level **ephemeral `worktree` thread** (`launch_thread` with `ephemeral: true`, `worktree: "origin/main"`) when the matching warm WS is busy (`running` or `>=2` open PRs) during a burst, or when `ROUTING.md` routes isolated one-offs/flakes to ephemeral threads. Ephemeral threads own `watch_pull_request` independently and unregister/settle on merge.
+   - Start a **`goal` thread (`role: "goal"`) ONLY on explicit user request/approval** for a long-running, ambitious end-to-end multi-PR initiative — never autonomously for alerts, flakes, or standing queues.
+4. **Explicit Goal / WS / Scout launch op (`launch_thread`)** → directly start the thread (`t3 thread start` locally, or linked `t3_thread_launch` via MCP, using optional `launchModel` if configured), register the new puppet and its topics in live state, and record a Vector `update` (or notify Master).
 5. **Scout alert (`scout_alert`)** → send to the owning standing workstream (`ws`) — do not route production incidents or scout alerts to active `goal` threads unless the goal is explicitly in its post-deploy monitoring phase and the alert directly concerns its monitored rollout; also notify Master for high severity (`P0` or per `ROUTING.md`) or when no active owner exists.
 6. **Deploy request & deployment watch (`deployment_watch`)** → route deploy watches to an active watcher scout configured in `ROUTING.md` / roster; notify Master (or Vector) for deploy requests (release decision/approval) or when no active watcher scout is available.
 *(PR verification is handled directly by puppets via read-only `delegate_task`, not by the coordinator workflow.)*
