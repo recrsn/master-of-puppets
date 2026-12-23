@@ -1168,6 +1168,16 @@ test("resolveRequesterDestination resolves puppet slugs and source fallbacks for
     resolveRequesterDestination(config, state, "thread-billing", undefined, undefined),
     { thread: "thread-billing", environment: "env-linux" },
   );
+  // Stale or non-canonical requesterThread falls back to live registered puppet from source slug
+  assert.deepEqual(
+    resolveRequesterDestination(config, state, "stale-or-invalid-thread-id", undefined, "billing"),
+    { thread: "thread-billing", environment: "env-linux" },
+  );
+  // Unregistered raw thread ID without a known source slug is preserved as-is
+  assert.deepEqual(
+    resolveRequesterDestination(config, state, "ephemeral-thread-1", undefined, "unknown-source"),
+    { thread: "ephemeral-thread-1" },
+  );
   assert.equal(resolveRequesterDestination(config, state, null, undefined, "unknown-source"), null);
 
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");

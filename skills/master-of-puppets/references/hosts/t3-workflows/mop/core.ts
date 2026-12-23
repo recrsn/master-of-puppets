@@ -485,7 +485,13 @@ export function resolveRequesterDestination(config, state, requesterThread, requ
     const slugMatch = bySlug(rawThread);
     if (slugMatch) return slugMatch;
     const threadMatch = Object.values(st.puppets).find((p) => p?.thread === rawThread);
-    const env = normalizeEnvironment(requesterEnvironment ?? threadMatch?.environment, cfg.environment);
+    if (threadMatch) {
+      const env = normalizeEnvironment(requesterEnvironment ?? threadMatch.environment, cfg.environment);
+      return { thread: rawThread, ...(env ? { environment: env } : {}) };
+    }
+    const sourceMatch = bySlug(rawSource);
+    if (sourceMatch) return sourceMatch;
+    const env = normalizeEnvironment(requesterEnvironment, cfg.environment);
     return { thread: rawThread, ...(env ? { environment: env } : {}) };
   }
 
