@@ -1042,9 +1042,7 @@ export function buildVectorWebhookDecisionMessage(payload) {
   const resolvedBy =
     typeof resMeta.resolvedBy === "string" && resMeta.resolvedBy.trim()
       ? resMeta.resolvedBy.trim()
-      : typeof meta.resolvedBy === "string" && meta.resolvedBy.trim()
-        ? meta.resolvedBy.trim()
-        : null;
+      : null;
   const requesterThread =
     typeof meta.requesterThread === "string" && meta.requesterThread.trim()
       ? meta.requesterThread.trim()

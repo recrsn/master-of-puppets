@@ -1371,6 +1371,7 @@ test("Decision Advisor config, first-line routing, self-loop guard, and vector w
   assert.match(src, /"vector-webhook-decision-created"/);
   assert.match(src, /routed_to_advisor/);
   assert.match(src, /resolvedByAdvisor/);
+  assert.match(src, /isHeldDeferral/);
   assert.match(src, /advisorNotified/);
 
   // decision.created routes to Advisor and loop-guards advisorReviewed / decision-advisor origin
@@ -1413,7 +1414,7 @@ test("Decision Advisor config, first-line routing, self-loop guard, and vector w
   });
   assert.equal(skippedAdvisorSrc.route, false);
 
-  // decision.resolved extracts resolvedBy from resolutionMetadata so self-learning is skipped
+  // decision.resolved extracts resolvedBy strictly from resolutionMetadata (not decision metadata)
   const advisorResolved = buildVectorWebhookDecisionMessage({
     event: "decision.resolved",
     payload: {
@@ -1427,4 +1428,16 @@ test("Decision Advisor config, first-line routing, self-loop guard, and vector w
   });
   assert.equal(advisorResolved.resolvedBy, "decision-advisor");
   assert.equal(advisorResolved.requesterThread, "thread-ui");
+
+  const humanResolved = buildVectorWebhookDecisionMessage({
+    event: "decision.resolved",
+    payload: {
+      itemId: "dec_9004",
+      source: "ui",
+      action: "approved",
+      metadata: { requesterThread: "thread-ui", resolvedBy: "decision-advisor" },
+      resolutionMetadata: {},
+    },
+  });
+  assert.equal(humanResolved.resolvedBy, undefined);
 });

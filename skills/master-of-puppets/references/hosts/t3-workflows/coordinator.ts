@@ -1247,10 +1247,12 @@ workflow(
     }
     let advisorNotified = false;
     const resolvedByAdvisor = dec.resolvedBy === "decision-advisor";
+    const isHeldDeferral = dec.action === "held";
     if (
       cfg.advisor?.thread &&
       cfg.advisor.thread !== cfg.governor &&
       !resolvedByAdvisor &&
+      !isHeldDeferral &&
       !(resolvedRequester && isAdvisorDestination(cfg, resolvedRequester))
     ) {
       const learnCounts = yield* deliver(
