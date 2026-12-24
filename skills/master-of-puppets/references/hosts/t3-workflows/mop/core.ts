@@ -1029,9 +1029,14 @@ export function buildVectorWebhookDecisionMessage(payload) {
     (envelope?.metadata && typeof envelope.metadata === "object" ? envelope.metadata : null) ||
     {};
   const resMeta =
-    (resolution?.metadata && typeof resolution.metadata === "object" ? resolution.metadata : null) ||
     (envelope?.resolutionMetadata && typeof envelope.resolutionMetadata === "object"
       ? envelope.resolutionMetadata
+      : null) ||
+    (envelope?.resolution?.metadata && typeof envelope.resolution.metadata === "object"
+      ? envelope.resolution.metadata
+      : null) ||
+    (item?.latestResolution?.metadata && typeof item.latestResolution.metadata === "object"
+      ? item.latestResolution.metadata
       : null) ||
     {};
   const resolvedBy =
