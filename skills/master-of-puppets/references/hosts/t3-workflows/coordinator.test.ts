@@ -7,6 +7,7 @@ import {
   buildDecisionPrompt,
   buildLaunchNotification,
   buildVectorAlertIntakePayload,
+  buildVectorDecisionCreatedPayload,
   buildVectorWebhookDecisionMessage,
   compactRulesMarkdown,
   emptyState,
@@ -1362,9 +1363,68 @@ test("Decision Advisor config, first-line routing, self-loop guard, and vector w
   assert.match(learnMsg, /advisor\/precedents\.md/);
   assert.match(learnMsg, /advisor\/decisions\.jsonl/);
 
-  // coordinator.ts wires advisor-learn delivery on decision.resolved webhook
+  // coordinator.ts wires advisor-learn delivery on decision.resolved webhook and decision.created routing
   const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
   assert.match(src, /buildAdvisorLearningMessage\(/);
+  assert.match(src, /buildVectorDecisionCreatedPayload\(/);
   assert.match(src, /"vector-webhook-advisor-learn"/);
+  assert.match(src, /"vector-webhook-decision-created"/);
+  assert.match(src, /routed_to_advisor/);
+  assert.match(src, /resolvedByAdvisor/);
   assert.match(src, /advisorNotified/);
+
+  // decision.created routes to Advisor and loop-guards advisorReviewed / decision-advisor origin
+  const created = buildVectorDecisionCreatedPayload({
+    eventType: "decision.created",
+    payload: {
+      itemId: "dec_9001",
+      source: "ui",
+      title: "Split migration or ship together?",
+      summary: "Need decision on PR split.",
+      category: "architecture",
+      severity: "P1",
+      metadata: { requesterThread: "thread-ui" },
+    },
+  });
+  assert.equal(created.route, true);
+  assert.equal(created.itemId, "dec_9001");
+  assert.equal(created.requesterThread, "thread-ui");
+  assert.match(created.text, /\[Vector Decision CREATED\]/);
+  assert.match(created.text, /resolve_decision/);
+  assert.match(created.text, /partial_split/);
+
+  const skippedReviewed = buildVectorDecisionCreatedPayload({
+    eventType: "decision.created",
+    payload: {
+      itemId: "dec_9002",
+      source: "ui",
+      metadata: { advisorReviewed: true, requesterThread: "thread-ui" },
+    },
+  });
+  assert.equal(skippedReviewed.route, false);
+
+  const skippedAdvisorSrc = buildVectorDecisionCreatedPayload({
+    eventType: "decision.created",
+    payload: {
+      itemId: "dec_9003",
+      source: "decision-advisor",
+      metadata: { requesterThread: "thread-ui" },
+    },
+  });
+  assert.equal(skippedAdvisorSrc.route, false);
+
+  // decision.resolved extracts resolvedBy from resolutionMetadata so self-learning is skipped
+  const advisorResolved = buildVectorWebhookDecisionMessage({
+    event: "decision.resolved",
+    payload: {
+      itemId: "dec_9001",
+      source: "ui",
+      action: "answered",
+      note: "Ship prep PR now.",
+      metadata: { requesterThread: "thread-ui" },
+      resolutionMetadata: { resolvedBy: "decision-advisor", advisorReviewed: true },
+    },
+  });
+  assert.equal(advisorResolved.resolvedBy, "decision-advisor");
+  assert.equal(advisorResolved.requesterThread, "thread-ui");
 });

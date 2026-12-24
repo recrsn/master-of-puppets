@@ -1028,6 +1028,18 @@ export function buildVectorWebhookDecisionMessage(payload) {
     (item?.metadata && typeof item.metadata === "object" ? item.metadata : null) ||
     (envelope?.metadata && typeof envelope.metadata === "object" ? envelope.metadata : null) ||
     {};
+  const resMeta =
+    (resolution?.metadata && typeof resolution.metadata === "object" ? resolution.metadata : null) ||
+    (envelope?.resolutionMetadata && typeof envelope.resolutionMetadata === "object"
+      ? envelope.resolutionMetadata
+      : null) ||
+    {};
+  const resolvedBy =
+    typeof resMeta.resolvedBy === "string" && resMeta.resolvedBy.trim()
+      ? resMeta.resolvedBy.trim()
+      : typeof meta.resolvedBy === "string" && meta.resolvedBy.trim()
+        ? meta.resolvedBy.trim()
+        : null;
   const requesterThread =
     typeof meta.requesterThread === "string" && meta.requesterThread.trim()
       ? meta.requesterThread.trim()
@@ -1047,9 +1059,91 @@ export function buildVectorWebhookDecisionMessage(payload) {
     note: typeof resolution?.note === "string" ? resolution.note : "",
     title: String(itemWithId?.title || itemId || "decision").trim(),
     source: item?.source ?? envelope?.source ?? null,
+    ...(resolvedBy ? { resolvedBy } : {}),
     requesterThread,
     requesterEnvironment,
     text: formatVectorResolution(itemWithId, { ...resolution, ...(answer ? { answer } : {}) }),
+  });
+}
+
+export function buildVectorDecisionCreatedPayload(webhookBody) {
+  const body = webhookBody && typeof webhookBody === "object" ? webhookBody : {};
+  const event = String(body.eventType || body.event || body.type || "decision.created").trim();
+  const p =
+    body.payload && typeof body.payload === "object"
+      ? body.payload
+      : body.data && typeof body.data === "object"
+        ? body.data
+        : body;
+  const item = p?.item && typeof p.item === "object" ? p.item : p || {};
+  const itemId = String(p?.itemId || item?.id || body?.itemId || "").trim();
+  const source = typeof item?.source === "string" && item.source.trim()
+    ? item.source.trim()
+    : typeof p?.source === "string" && p.source.trim()
+      ? p.source.trim()
+      : "unknown";
+  const meta =
+    (item?.metadata && typeof item.metadata === "object" ? item.metadata : null) ||
+    (p?.metadata && typeof p.metadata === "object" ? p.metadata : null) ||
+    {};
+
+  if (!itemId) {
+    return jsonSafe({ route: false, reason: "missing decision itemId", event });
+  }
+  if (meta.advisorReviewed === true || source === "decision-advisor") {
+    return jsonSafe({
+      route: false,
+      reason: "ignored advisor-reviewed or advisor-origin decision to prevent loop",
+      event,
+      itemId,
+    });
+  }
+
+  const title = String(item?.title || p?.title || itemId).trim();
+  const summary = typeof (item?.summary ?? p?.summary) === "string" ? String(item?.summary ?? p?.summary).trim() : "";
+  const category = typeof (item?.category ?? p?.category) === "string" ? String(item?.category ?? p?.category).trim() : "";
+  const severity = typeof (item?.severity ?? p?.severity) === "string" ? String(item?.severity ?? p?.severity).trim() : "";
+  const requesterThread =
+    typeof meta.requesterThread === "string" && meta.requesterThread.trim()
+      ? meta.requesterThread.trim()
+      : null;
+  const requesterEnvironment =
+    typeof meta.requesterEnvironment === "string" && meta.requesterEnvironment.trim()
+      ? meta.requesterEnvironment.trim()
+      : null;
+  const reqMeta = requesterThread
+    ? " [requesterThread=" +
+      requesterThread +
+      (requesterEnvironment ? " requesterEnvironment=" + requesterEnvironment : "") +
+      "]"
+    : "";
+  const tags = [category, severity].filter(Boolean).join(", ");
+  const text =
+    "[Vector Decision CREATED] " +
+    title +
+    " (" +
+    itemId +
+    ", source=" +
+    source +
+    (tags ? ", " + tags : "") +
+    ")" +
+    reqMeta +
+    (summary ? "\nSummary: " + summary : "") +
+    "\nInspect via Vector `get_item(\"" +
+    itemId +
+    "\")`. Resolve autonomously via `resolve_decision` (`metadata: { resolvedBy: \"decision-advisor\", advisorReviewed: true }`), split via `partial_split` (narrow follow-up `record_decision` with `metadata: { advisorReviewed: true, parentDecisionId: \"" +
+    itemId +
+    "\" }` + resolve original for autonomous parts), or attach your independent critique via `update_item` (`metadata: { advisorReviewed: true }`) to leave pending for the user.";
+
+  return jsonSafe({
+    route: true,
+    event,
+    itemId,
+    source,
+    title,
+    requesterThread,
+    requesterEnvironment,
+    text,
   });
 }
 

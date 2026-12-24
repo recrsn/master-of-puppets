@@ -11,6 +11,7 @@ import {
   buildDecisionPrompt,
   buildLaunchNotification,
   buildVectorAlertIntakePayload,
+  buildVectorDecisionCreatedPayload,
   buildVectorWebhookDecisionMessage,
   emptyState,
   formatVectorResolution,
@@ -1100,6 +1101,31 @@ workflow(
             ),
           };
         }
+        if (eventType === "decision.created") {
+          const initialCreated = buildVectorDecisionCreatedPayload({
+            ...body,
+            eventType: "decision.created",
+          });
+          if (
+            initialCreated.route &&
+            initialCreated.itemId &&
+            cfg.vector?.enabled &&
+            (!initialCreated.requesterThread || initialCreated.title === initialCreated.itemId)
+          ) {
+            const item = await fetchVectorItemHttp(cfg.vector.url, initialCreated.itemId);
+            if (item) {
+              return {
+                kind: "decision_created",
+                created: buildVectorDecisionCreatedPayload({
+                  eventType: "decision.created",
+                  itemId: initialCreated.itemId,
+                  item,
+                }),
+              };
+            }
+          }
+          return { kind: "decision_created", created: initialCreated };
+        }
         const initial = buildVectorWebhookDecisionMessage(body);
         if (
           initial.itemId &&
@@ -1147,6 +1173,34 @@ workflow(
         started,
       };
     }
+    if (parsed.kind === "decision_created") {
+      const created = parsed.created;
+      if (!created?.route) {
+        return yield* skip(String(created?.reason || "ignored vector decision.created event"));
+      }
+      if (!cfg.advisor?.thread || cfg.advisor.thread === cfg.governor) {
+        return yield* skip("no decision advisor configured for decision.created");
+      }
+      const counts = yield* deliver(
+        cfg,
+        "vector-webhook-decision-created",
+        [
+          {
+            thread: cfg.advisor.thread,
+            ...(cfg.advisor.environment ? { environment: cfg.advisor.environment } : {}),
+            label: "advisor-triage",
+            text: created.text,
+          },
+        ],
+        run.id,
+      );
+      return {
+        status: "routed_to_advisor",
+        itemId: created.itemId,
+        delivered: counts.delivered,
+        outboxed: counts.outboxed,
+      };
+    }
     const dec = parsed.decision ?? parsed;
     if (!dec.itemId || (dec.event && dec.event !== "decision.resolved")) {
       return yield* skip("ignored non-decision webhook: " + String(dec.event || "unknown"));
@@ -1192,9 +1246,11 @@ workflow(
       }
     }
     let advisorNotified = false;
+    const resolvedByAdvisor = dec.resolvedBy === "decision-advisor";
     if (
       cfg.advisor?.thread &&
       cfg.advisor.thread !== cfg.governor &&
+      !resolvedByAdvisor &&
       !(resolvedRequester && isAdvisorDestination(cfg, resolvedRequester))
     ) {
       const learnCounts = yield* deliver(
