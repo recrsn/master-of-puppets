@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import {
+  buildAdvisorLearningMessage,
   buildDecisionPrompt,
   buildLaunchNotification,
   buildVectorAlertIntakePayload,
@@ -10,6 +11,7 @@ import {
   compactRulesMarkdown,
   emptyState,
   formatVectorResolution,
+  isAdvisorDestination,
   isMasterDestination,
   isVectorDecisionTerminal,
   makeOutboxItem,
@@ -1293,4 +1295,76 @@ test("hybrid route-or-spawn prompt, ephemeral launch_thread defaults, and option
   assert.match(src, /ephemeral: optBool/);
   assert.match(src, /startFromOrigin: true/);
   assert.match(src, /cfg\.launchModel\?\.model/);
+});
+
+test("Decision Advisor config, first-line routing, self-loop guard, and vector webhook learning hook", () => {
+  const { config, state } = fixture({
+    advisor: { thread: "advisor-thread-1" },
+    vector: { enabled: true, url: "http://127.0.0.1:4310", fallbackToMaster: false },
+  });
+  const cfg = validateConfig(config);
+  assert.deepEqual(cfg.advisor, { thread: "advisor-thread-1" });
+  assert.equal(isAdvisorDestination(cfg, { thread: "advisor-thread-1" }), true);
+  assert.equal(isAdvisorDestination(cfg, { thread: "other-thread" }), false);
+
+  // Rejects advisor === governor
+  assert.throws(
+    () => validateConfig({ ...config, advisor: { thread: "gov-thread" } }),
+    /Governor cannot be advisor/,
+  );
+
+  // Prompt routes decisions to Advisor first instead of direct Vector record_decision
+  const prompt = buildDecisionPrompt(config, state, {
+    from: "ui",
+    fromThread: "thread-ui",
+    message: "DECISION REQUEST — should we split this migration or ship together?",
+  });
+  assert.match(prompt, /## Advisor route \(first-line decision triage\)/);
+  assert.match(prompt, /advisor-thread-1/);
+  assert.match(prompt, /Decision Advisor first-line routing/);
+  assert.match(prompt, /do \*\*NOT\*\* call Vector `record_decision` directly/);
+
+  // planExecution routes escalate_master from a puppet to Advisor with requester metadata
+  const escPlan = planExecution(
+    config,
+    state,
+    { from: "ui", fromThread: "thread-ui", message: "Need decision on option A vs B" },
+    { action: "escalate_master", summary: "Option A vs B on feature X" },
+  );
+  assert.equal(escPlan.kind, "escalate_master");
+  assert.equal(escPlan.deliveries.length, 1);
+  assert.equal(escPlan.deliveries[0].thread, "advisor-thread-1");
+  assert.equal(escPlan.deliveries[0].label, "advisor");
+  assert.match(escPlan.deliveries[0].text, /requesterThread=thread-ui/);
+
+  // Self-loop guard: escalate_master originating from Advisor does NOT bounce back to Advisor
+  const advisorSelf = planExecution(
+    config,
+    state,
+    { from: "advisor", fromThread: "advisor-thread-1", message: "Fallback escalation" },
+    { action: "escalate_master", summary: "Genuine blocker" },
+  );
+  assert.equal(advisorSelf.deliveries[0].thread, "master-thread");
+
+  // Learning message for decision.resolved webhook
+  const learnMsg = buildAdvisorLearningMessage({
+    itemId: "dec_1234",
+    title: "Approve schema change",
+    source: "ui",
+    action: "approved",
+    optionId: "split",
+    note: "Approve prep PR now; hold destructive drop until next week.",
+  });
+  assert.match(learnMsg, /\[Coordinator advisor-learn\]/);
+  assert.match(learnMsg, /dec_1234/);
+  assert.match(learnMsg, /option: split/);
+  assert.match(learnMsg, /Approve prep PR now; hold destructive drop until next week\./);
+  assert.match(learnMsg, /advisor\/precedents\.md/);
+  assert.match(learnMsg, /advisor\/decisions\.jsonl/);
+
+  // coordinator.ts wires advisor-learn delivery on decision.resolved webhook
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /buildAdvisorLearningMessage\(/);
+  assert.match(src, /"vector-webhook-advisor-learn"/);
+  assert.match(src, /advisorNotified/);
 });

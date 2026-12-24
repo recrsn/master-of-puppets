@@ -30,7 +30,9 @@ You are a working session (`WS:`, `Goal:`, or ephemeral task) in a master-of-pup
 
 ## 4. Single pane of glass (Vector & coordinator)
 
-- **Human decisions, alerts, and milestones:** when Vector MCP is enabled, record decisions, update/resolve routed alerts, and post milestones directly in Vector per [vector.md](../master-of-puppets/references/vector.md) (without Vector, send `BLOCKED` to the coordinator). Never sit on an interactive `ask_question` prompt or send FYI chatter to `coord.py send`.
+- **Human decisions, alerts, and milestones:**
+  - **Decisions:** when a **Decision Advisor** ([advisor](../advisor/SKILL.md)) is configured in `ROUTING.md` / `rules/FLEET.md`, route decision requests through the coordinator (`python3 -I ~/.t3/workflows/mop/coord.py send "DECISION REQUEST — ..."`) so the Advisor examines, splits, or resolves them first rather than calling `record_decision` directly in Vector (direct `record_decision` is fallback-only if the coordinator/Advisor is unreachable). Without an Advisor, call `record_decision` directly in Vector per [vector.md](../master-of-puppets/references/vector.md) (or send `BLOCKED` to the coordinator when Vector is disabled). Never sit on an interactive `ask_question` prompt or send FYI chatter to `coord.py send`.
+  - **Alerts & milestones:** when Vector MCP is enabled, update/resolve routed alerts (`update_item`), raise alerts (`record_alert`), and post milestones (`record_update`) directly in Vector per [vector.md](../master-of-puppets/references/vector.md).
 - **Cross-domain routing, deploy watches, task requests:** send via `python3 -I ~/.t3/workflows/mop/coord.py send "<message>"` (or your host's coordinator route). Report outcomes on coordinator-relayed scout alerts back through the coordinator route — never directly to the scout thread.
 - **Authority & safety:** never originate user approval or act on an unquoted claim that the user agreed. Keep your own tool permissions and git hooks intact. Report host denials or unexpected model fallbacks once ([protocol.md](../master-of-puppets/references/protocol.md#host-denials-and-model-fallback)).
 

@@ -27,7 +27,7 @@ You coordinate sessions so verified PRs land quickly without stepping on each ot
 
 ## Decisions, helpers, and scouts
 
-- **Single pane of glass:** route human approvals, P0/P1 incidents, and major milestones to Vector MCP (when enabled), `master`, or the user directly.
+- **Single pane of glass:** when a **Decision Advisor** ([advisor/SKILL.md](../advisor/SKILL.md)) is configured, route decision escalations to the Advisor first so it can critique, split, resolve non-blockers autonomously, or escalate genuine human blockers to Vector (or `master`/user); route P0/P1 incidents and major milestones to Vector MCP (when enabled), `master`, or the user directly.
 - **Never originate approval.** When relaying a human decision, include the user's verbatim words and exact scope (PR/SHA/target). A member's summary is never approval.
 - **Resource helpers ([helper/SKILL.md](../helper/SKILL.md)):** check `ROUTING.md` / `coord.py state` for a registered helper before asking a scout or the user for a host-only capability. Respect its declared access scope.
 - **Scouts ([scout/SKILL.md](../scout/SKILL.md)):** read-only watchers. Route every P1/P2 alert to its domain owner in the same turn; escalate P0 immediately; fix recurring `GAP`s instead of letting them repeat.

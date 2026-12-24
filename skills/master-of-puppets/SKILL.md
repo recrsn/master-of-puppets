@@ -1,6 +1,6 @@
 ---
 name: master-of-puppets
-description: Entry point and shared core for the master-of-puppets multi-agent suite. Routes a session to its dedicated role skill (coordinator, master, governor, puppet, scout, or helper) and hosts the shared scripts and references. Use when starting a multi-agent setup or when asked to run master-of-puppets.
+description: Entry point and shared core for the master-of-puppets multi-agent suite. Routes a session to its dedicated role skill (coordinator, master, governor, advisor, puppet, scout, or helper) and hosts the shared scripts and references. Use when starting a multi-agent setup or when asked to run master-of-puppets.
 ---
 
 # Master of puppets
@@ -16,6 +16,7 @@ If you use T3 Code, read [t3-code.md](references/hosts/t3-code.md) first. If you
 | **Coordinator** | [`../coordinator/SKILL.md`](../coordinator/SKILL.md) | Routing, PR stack ordering, standing rules, and unblocking owners. On T3 Code with `~/.t3/workflows/mop/ROUTE.md`, the stateless workflow coordinator owns this automatically. |
 | **Master** | [`../master/SKILL.md`](../master/SKILL.md) | User-facing front desk: approvals, high-signal digests, P0/P1 escalations, and ad-hoc user requests. |
 | **Governor** | [`../governor/SKILL.md`](../governor/SKILL.md) | Lightweight scheduled watchdog: workflow/routing health, unsticking wedged threads, and flagging outages. |
+| **Advisor** | [`../advisor/SKILL.md`](../advisor/SKILL.md) | First-line decision advisor: critiques escalated decisions in depth, splits bundled asks, resolves non-blockers autonomously, escalates only genuine human blockers to Vector, and learns precedents from user resolutions. |
 | **Puppet** | [`../puppet/SKILL.md`](../puppet/SKILL.md) | Working session (`WS:`, `Goal:`, or ephemeral task): writes code, verifies independently, and lands PRs. Mandatory when prompt starts with `MASTER-OF-PUPPETS ENROLLED`. |
 | **Scout** | [`../scout/SKILL.md`](../scout/SKILL.md) | Read-only watcher on a schedule (`prod`, `release`, `host`, `prs`, `security`). Mandatory when prompt starts with `MASTER-OF-PUPPETS SCOUT ENROLLED`. |
 | **Helper** | [`../helper/SKILL.md`](../helper/SKILL.md) | On-demand capability thread (browser, DB proxy, issue lookup, host-only access): idle between bounded calls, holds no PRs or schedules. |

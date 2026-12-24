@@ -3,7 +3,7 @@
 
 const NAME_RE = /^[a-z0-9][a-z0-9._-]{0,79}$/;
 const ID_RE = /^[A-Za-z0-9][A-Za-z0-9:._%-]{0,255}$/;
-const ROLES = new Set(["goal", "ws", "scout", "helper"]);
+const ROLES = new Set(["goal", "ws", "scout", "helper", "advisor"]);
 const SEVERITIES = new Set(["P0", "P1", "P2"]);
 const STATUSES = new Set(["active", "parked"]);
 const LOCAL_ENV_SENTINELS = new Set(["local", "localhost", "self", "none", "null"]);
@@ -92,6 +92,17 @@ export function validateConfig(config) {
       (validId(config.governor) && (!masterThread || config.governor !== masterThread)),
     "Governor cannot be master",
   );
+  const advisorThread =
+    typeof config.advisor === "string" ? config.advisor : config.advisor?.thread;
+  const advisorEnv = normalizeEnvironment(
+    typeof config.advisor === "string" ? undefined : config.advisor?.environment,
+    localEnv,
+  );
+  if (advisorThread !== undefined) {
+    requireThat(validId(advisorThread), "Invalid advisor thread");
+    requireThat(advisorThread !== config.governor, "Governor cannot be advisor");
+  }
+  requireThat(advisorEnv === undefined || validId(advisorEnv), "Invalid advisor environment");
   const rulesFiles = Array.isArray(config.rulesFiles)
     ? config.rulesFiles.filter((p) => typeof p === "string" && p.trim()).map((p) => p.trim())
     : undefined;
@@ -103,6 +114,9 @@ export function validateConfig(config) {
     routingFile: config.routingFile ?? config.rulesFile,
     ...(rulesFiles !== undefined ? { rulesFiles } : {}),
     governor: config.governor,
+    ...(advisorThread
+      ? { advisor: { thread: advisorThread, ...(advisorEnv ? { environment: advisorEnv } : {}) } }
+      : {}),
     master: masterThread
       ? { thread: masterThread, ...(masterEnv ? { environment: masterEnv } : {}) }
       : null,
@@ -192,7 +206,7 @@ function syncPuppetRules(state, puppetName) {
   state.rules = state.rules.filter(
     (r) => !(r.target === puppetName && (r.auto === true || !puppet)),
   );
-  if (!puppet || puppet.role === "scout" || !puppet.topics.length) return;
+  if (!puppet || puppet.role === "scout" || puppet.role === "advisor" || !puppet.topics.length) return;
   state.rules.push({
     id: "puppet:" + puppetName,
     auto: true,
@@ -402,10 +416,16 @@ export function buildDecisionPrompt(
             : [
                 "- NEVER send messages to the Master thread from this workflow — Master talks to Vector and Governor, not this workflow. All human decisions, alerts, and updates go exclusively to Vector MCP.",
               ]),
-          "- For human decisions/approvals (escalate_master, or release-decision deployment_watch): call vector `record_decision` with a concise `title`, 1-line `summary`, `category`, `severity`, `source`, stable `dedupeKey`, `links`, optional `options`, `metadata: { requesterThread, requesterEnvironment, runId }`, and `waitSeconds: 0` (so decide returns immediately). Then return `vectorItemId` (the returned item id) and `waitForDecision: true` (when the requesting thread needs the answer routed back) in `t3_submit_output` — the workflow durably waits for the human's answer and routes the resolution + verbatim note back to the requester." +
-            (cfg.vector.fallbackToMaster
-              ? " Do NOT also message the Master thread unless `record_decision` fails and a fallback Master route is configured."
-              : " NEVER message the Master thread."),
+          ...(cfg.advisor?.thread
+            ? [
+                "- **Decision Advisor first-line routing (CRITICAL):** A Decision Advisor thread is configured (`## Advisor route`). For human decisions, blockers, or approvals (`escalate_master`, or release-decision `deployment_watch`) NOT coming from the Advisor itself: route FIRST to the **Advisor thread** via `t3_thread_send` (`mode: \"auto\"`), including the sender slug, `fromThread`, `fromEnvironment`, and full question/context — do **NOT** call Vector `record_decision` directly from this workflow. The Advisor examines the situation in depth, splits bundled asks if needed, resolves non-blockers directly with the puppet, and calls Vector `record_decision` itself only for genuine human blockers. Fall back to Vector `record_decision` (`waitSeconds: 0`, returning `vectorItemId` + `waitForDecision: true`) ONLY if `t3_thread_send` to the Advisor fails or if the incoming message came from the Advisor thread itself.",
+              ]
+            : [
+                "- For human decisions/approvals (escalate_master, or release-decision deployment_watch): call vector `record_decision` with a concise `title`, 1-line `summary`, `category`, `severity`, `source`, stable `dedupeKey`, `links`, optional `options`, `metadata: { requesterThread, requesterEnvironment, runId }`, and `waitSeconds: 0` (so decide returns immediately). Then return `vectorItemId` (the returned item id) and `waitForDecision: true` (when the requesting thread needs the answer routed back) in `t3_submit_output` — the workflow durably waits for the human's answer and routes the resolution + verbatim note back to the requester." +
+                  (cfg.vector.fallbackToMaster
+                    ? " Do NOT also message the Master thread unless `record_decision` fails and a fallback Master route is configured."
+                    : " NEVER message the Master thread."),
+              ]),
           "- For P0/P1 or unowned `scout_alert` items that arrived via `coord.py send` (NOT already from Vector): still route to the owning `ws` workstream via `t3_thread_send`, and call vector `record_alert` (`title`, `summary`, `dedupeKey`, `severity`, `state: \"firing\" | \"resolved\"`, `source`, `links`, `bodyMd`, `metadata: { origin: \"coordinator\" }`) instead of messaging Master. Before creating a new `firing` alert, call vector `list_items` (`type: \"alert\"`) to check existing `firing`/`acknowledged` alerts and reuse the existing `dedupeKey` for the same ongoing incident (use stable incident/monitor slugs for `dedupeKey` — never embed `runId`s or random suffixes). If the incoming message is already a `[Vector Alert ...]` webhook event, do NOT call `record_alert` again — only route it to the owning `ws` (or `noop` if resolved and no WS action is needed). In EVERY `t3_thread_send` for a Vector alert (whether webhook-originated or newly recorded), ALWAYS include the exact Vector `itemId` (`alt_...`) and explicitly instruct the owning workstream to update progress via Vector MCP `update_item` (`itemId`, `summary`, `status: \"acknowledged\"` while working) and close it (`status: \"resolved\"` with root-cause/fix/recovery evidence in `summary`) once handled or verified recovered.",
           "- Clearing resolved Vector alerts (CRITICAL — applies even when action is `noop`): Whenever a scout or owning WS/Goal reports that a previously alerted incident, monitor, or release failure has recovered, resolved, cleared, or subsided, call vector `list_items` (`type: \"alert\"`) to find matching open (`firing` or `acknowledged`) alerts and resolve EVERY matching alert (including duplicates) via `record_alert` (`state: \"resolved\"` with the exact existing `dedupeKey`) or `update_item` (`itemId`, `status: \"resolved\"`, with recovery evidence in `summary`). Never leave recovered incidents open in Vector.",
           "- For milestone/deploy notices that need no human decision: call vector `record_update` (`title`, `summary`, `dedupeKey`, `category`, `severity`, `source`, `links`) instead of messaging Master.",
@@ -416,9 +436,11 @@ export function buildDecisionPrompt(
     "Allowed actions:",
     "1. enforce_rule — the incoming message violates, omits, or asks about something already settled by a standing rule in ROUTING.md or Standing Rules (for example: closing an incident/failure with an unconfirmed root cause when a standing rule requires tracing root cause first, asking for human approval when a standing rule already authorizes direct action, or violating PR/verification/review rules). Send the concrete corrective directive directly via t3_thread_send (mode: \"auto\") to the sender (or specified target) and report it in deliveries. Supply directive, optional ruleId, and optional targetPuppet/targetThread/targetEnvironment. Do NOT escalate to Master when a standing rule already answers or forbids the request. If the sender is an auditor, reviewer, or maintainer summarizing other threads' historical violations in a pass/audit report, NEVER bounce enforce_rule back to the auditor — send directives only to the actual offending owner threads (or use noop if already resolved or record-only).",
     "2. escalate_master — sender reports a genuine blocker or needs a user/master decision NOT already answered by a standing rule in ROUTING.md or Standing Rules (e.g., hard-gated approvals, ambiguous ownership, missing credentials, or explicit policy exceptions). " +
-      (cfg.vector?.enabled
-        ? "Call vector `record_decision` (`waitSeconds: 0`) and return `vectorItemId` (`dec_...`) + `waitForDecision: true` in `t3_submit_output`; do NOT send to the Master thread unless `record_decision` fails."
-        : "Send directly to Master via t3_thread_send (mode: \"auto\") and report it in deliveries.") +
+      (cfg.advisor?.thread
+        ? "Send directly to the **Decision Advisor** (`## Advisor route`) via t3_thread_send (mode: \"auto\") with sender slug, `fromThread`, `fromEnvironment`, and full context, and report it in deliveries — do NOT call vector `record_decision` directly unless delivery to Advisor fails (or the sender IS the Advisor thread itself)."
+        : cfg.vector?.enabled
+          ? "Call vector `record_decision` (`waitSeconds: 0`) and return `vectorItemId` (`dec_...`) + `waitForDecision: true` in `t3_submit_output`; do NOT send to the Master thread unless `record_decision` fails."
+          : "Send directly to Master via t3_thread_send (mode: \"auto\") and report it in deliveries.") +
       " Never use escalate_master to ask Master whether to enforce an existing standing rule — use enforce_rule instead.",
     "3. route_work — work item or directive from master; send directly via t3_thread_send (mode: \"auto\") to the matching active WS/Goal per ROUTING.md and report it in deliveries (also supply targetPuppet and/or targetThread). Never route a message back to the sender's own thread (use enforce_rule to reply with a standing-rule directive, or noop if no action is needed). If no active owner matches or the owner is parked, use escalate_master instead.",
     "4. launch_thread — start a new thread (workflow executes launch): either an explicit launch request for a new Goal/WS/Scout, OR an autonomous ephemeral overflow spawn (`role: \"ws\"`, `ephemeral: true`, `worktree: \"origin/main\"`) when a warm WS is busy/mid-PR or ROUTING.md designates ephemeral handling for isolated one-offs/flakes. Supply puppetName (lowercase slug), role (goal|ws|scout; `goal` ONLY on explicit user request/approval), topics, project, title, prompt, and optional ephemeral (boolean)/environment (omit for local host)/worktree/branch/notes.",
@@ -442,6 +464,9 @@ export function buildDecisionPrompt(
           "## Master route",
           "(disabled — Vector MCP handles all human decisions, alerts, and updates; NEVER message Master from this workflow)",
         ]),
+    ...(cfg.advisor?.thread
+      ? ["", "## Advisor route (first-line decision triage)", JSON.stringify(cfg.advisor)]
+      : []),
     ...(cfg.governor ? ["", "## Forbidden governor thread (NEVER message)", cfg.governor] : []),
     ...(runId ? ["", "## Run ID (for clientRequestId)", runId] : []),
     "",
@@ -532,7 +557,6 @@ export function planExecution(config, state, incoming, decision) {
 function planExecutionInner(config, state, incoming, decision) {
   const cfg = validateConfig(config);
   const st = normalizeState(state);
-  const master = guardDest(cfg, cfg.master);
   const senderLabel = resolveSenderName(st, incoming);
   const action = decision?.action;
 
@@ -541,6 +565,33 @@ function planExecutionInner(config, state, incoming, decision) {
   }
 
   if (action === "escalate_master") {
+    const senderIsAdvisor =
+      Boolean(cfg.advisor?.thread) &&
+      incoming?.fromThread === cfg.advisor.thread &&
+      normalizeEnvironment(incoming?.fromEnvironment, cfg.environment) ===
+        normalizeEnvironment(cfg.advisor.environment, cfg.environment);
+    if (cfg.advisor?.thread && !senderIsAdvisor) {
+      const advisor = guardDest(cfg, cfg.advisor);
+      const reqMeta =
+        incoming?.fromThread
+          ? " [requesterThread=" +
+            incoming.fromThread +
+            (incoming.fromEnvironment ? " requesterEnvironment=" + incoming.fromEnvironment : "") +
+            "]"
+          : "";
+      const text =
+        "[Coordinator decision request from " +
+        senderLabel +
+        reqMeta +
+        "] " +
+        (decision.summary || incoming.message) +
+        (decision.reason ? " (" + decision.reason + ")" : "");
+      return {
+        kind: "escalate_master",
+        deliveries: [{ ...advisor, label: "advisor", text }],
+      };
+    }
+    const master = guardDest(cfg, cfg.master);
     const text =
       "[Coordinator escalation from " +
       senderLabel +
@@ -552,6 +603,8 @@ function planExecutionInner(config, state, incoming, decision) {
       deliveries: [{ ...master, label: "master", text }],
     };
   }
+
+  const master = cfg.master ? guardDest(cfg, cfg.master) : null;
 
 function resolveTarget(cfg, st, decision) {
   const puppet =
@@ -869,6 +922,38 @@ export function isMasterDestination(config, msg) {
   const msgEnv = normalizeEnvironment(msg.environment, cfg.environment);
   const masterEnv = normalizeEnvironment(cfg.master.environment, cfg.environment);
   return msgEnv === masterEnv;
+}
+
+export function isAdvisorDestination(config, msg) {
+  const cfg = validateConfig(config);
+  if (!cfg.advisor || !msg || msg.thread !== cfg.advisor.thread) return false;
+  const msgEnv = normalizeEnvironment(msg.environment, cfg.environment);
+  const advisorEnv = normalizeEnvironment(cfg.advisor.environment, cfg.environment);
+  return msgEnv === advisorEnv;
+}
+
+export function buildAdvisorLearningMessage(dec) {
+  const itemId = String(dec?.itemId || "").trim();
+  const title = String(dec?.title || itemId || "decision").trim();
+  const action = String(dec?.action || "resolved").trim();
+  const source = typeof dec?.source === "string" && dec.source.trim() ? dec.source.trim() : "unknown";
+  const optTag = dec?.optionId ? " [option: " + String(dec.optionId) + "]" : "";
+  const answer = typeof dec?.answer === "string" && dec.answer.trim() ? dec.answer.trim() : "";
+  const note = typeof dec?.note === "string" && dec.note.trim() ? dec.note.trim() : "";
+  return (
+    "[Coordinator advisor-learn] User resolved Vector decision " +
+    (itemId || "unknown") +
+    " (source=" +
+    source +
+    ", action=" +
+    action +
+    optTag +
+    "): " +
+    title +
+    (answer ? " — Answer: " + answer : "") +
+    (note ? " — Verbatim user note: " + note : "") +
+    ". Extract the reusable precedent into advisor/precedents.md and log a user_resolved entry in advisor/decisions.jsonl (do not re-message the puppet; the webhook already delivered the resolution)."
+  );
 }
 
 export function isVectorDecisionTerminal(item) {

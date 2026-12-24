@@ -11,7 +11,7 @@ supported actions, and execute it deterministically.
 ## What it handles
 
 1. **Standing-rule enforcement (`enforce_rule`)** → when a sender violates, omits, or asks about something already settled by `ROUTING.md` or live standing rulebooks (`rules/FLEET.md`, `rules/machine.md`, or configured `rulesFiles`), reply directly to the sender (or owning WS/Goal) with the corrective directive and rule ID — without escalating to Master.
-2. **Blocker or needs decision (`escalate_master`)** → escalate genuine blockers or decisions not settled by standing rules to Master (`t3 thread send` locally, or linked `t3_thread_send` via MCP when Master is on another environment).
+2. **Blocker or needs decision (`escalate_master`)** → when `advisor` is configured in `local.json`, routes first to the **Decision Advisor** thread (`t3_thread_send`) so it can critique options, split bundled asks, resolve non-blockers autonomously, or escalate genuine human blockers to Vector; otherwise escalates directly to Vector (`record_decision`) or Master (`t3 thread send` locally, or linked `t3_thread_send` via MCP when Master is on another environment).
 3. **Hybrid work routing (`route_work` / `launch_thread`)** → inspect live unsettled threads (`t3_thread_list` with `settled: false`) and enforce strict **1 PR / 1 incident = 1 owner**:
    - By default, route to an existing owner of that PR/incident, or to the matching warm standing workstream (`role: "ws"`), which handles the task itself using its own `delegate_task(isolation: "worktree")` subagents (open-PR counts and cross-domain edges are not automatic triggers to spawn a new thread).
    - Two judgment triggers for a new top-level `worktree` thread (`launch_thread`, `worktree: "origin/main"`): (a) a recurring pattern of similar work for one feature/task → spawn a **feature sub-workstream** (owns that feature, watches it, runs its own subagents; or `ephemeral: true` for isolated bursts/flakes per `ROUTING.md`); (b) a large, multi-PR user goal (e.g. *"migrate everything to Node.js 26"*) → proactively start a dedicated **`goal` thread (`role: "goal"`) at once** without waiting for a pattern or adding it to an existing workstream (never spawn `role: "goal"` autonomously for alerts, flakes, or standing queues).
@@ -41,6 +41,10 @@ Create `~/.t3/workflows/mop/local.json` with your machine's routes:
     "environment": "optional-linked-environment-id"
   },
   "governor": "optional-governor-thread-id",
+  "advisor": {
+    "thread": "optional-advisor-thread-id",
+    "environment": "optional-linked-environment-id"
+  },
   "routingFile": "/Users/you/.t3/workflows/mop/ROUTING.md",
   "rulesFiles": [
     "/Users/you/.local/state/master-of-puppets/rules/FLEET.md",

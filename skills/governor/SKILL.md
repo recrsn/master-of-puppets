@@ -36,6 +36,7 @@ Run quietly and intervene only on concrete problems:
    - **Successor rotation:** flag any long-running fleet thread past the configured rotation cadence (default: `>= 7 days`) and direct a clean successor rotation at the next safe boundary ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)).
    - Clear violations of active fleet/machine/repo rules (`rules/*.md`).
 3. **Be surgical:** never interrupt healthy in-flight work or threads cleanly waiting on CI or human review. Never police open-PR counts or send ack-of-ack echoes.
+4. **Weekly operating-model calibration (when an Advisor is configured):** include Decision Advisor metrics from `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}/advisor/decisions.jsonl` and `precedents.md` (`autonomous_rate`, `partial_split_rate`, `escalation_rate`, precedent count, and user overrides) in the weekly review to verify escalation rates decrease as precedents mature.
 
 ## 3. Escalation
 

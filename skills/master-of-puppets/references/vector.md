@@ -9,25 +9,12 @@ Master thread and local coordinator routes unchanged.
 When Vector is enabled (`vector.enabled: true` in workflow config), Vector is
 the sole surface for human-facing decisions, alerts, and status updates:
 
-- **Puppets (direct decisions, alerts & updates):** When Vector MCP is available to a
-  puppet, call `record_decision` directly (setting `source` to your canonical
-  puppet slug and `metadata: { requesterThread: $T3CODE_THREAD_ID, requesterEnvironment }` —
-  always use the raw thread ID, never a puppet slug — plus explicit `options`,
-  `links`, and `dedupeKey`). When the human resolves it,
-  `mop-<space>-vector-webhook` delivers the verbatim answer straight back to
-  `requesterThread` (`delivered_direct`), resolving puppet slugs against
-  coordinator state if a caller accidentally passed one. When working on a
-  routed Vector alert (`alt_...`), update progress directly via `update_item`
-  (`itemId`, `status: "acknowledged"`, concise `summary`) while working and
-  close it (`status: "resolved"` with root-cause/fix/recovery evidence in
-  `summary`) once handled or verified recovered. Use `record_update`
-  directly for non-actionable milestones instead of sending FYI updates through
-  `coord.py send`.
-- **Coordinator workflow (`t3-workflows`):** Never messages the Master thread
-  (`fallbackToMaster` defaults to `false`). All human decisions, P0/P1/unowned
-  alerts, and milestone updates go to Vector MCP (`record_decision`,
-  `record_alert`, `record_update`), and decision resolutions route back to the
-  requesting puppet via webhook + signal.
+- **Puppets (decisions, alerts & updates):**
+  - **When a Decision Advisor is configured (`advisor` in `local.json` / `ROUTING.md`):** puppets route decision requests through `coord.py send "DECISION REQUEST — ..."` so the Coordinator sends them to the Decision Advisor first (never bypassing the Advisor by calling `record_decision` directly unless Coordinator/Advisor is unreachable). Keep `record_alert`, `update_item`, and `record_update` direct to Vector.
+  - **Without a Decision Advisor (or as fallback):** call `record_decision` directly (setting `source` to your canonical puppet slug and `metadata: { requesterThread: $T3CODE_THREAD_ID, requesterEnvironment }` — always use the raw thread ID, never a puppet slug — plus explicit `options`, `links`, and `dedupeKey`). When the human resolves it, `mop-<space>-vector-webhook` delivers the verbatim answer straight back to `requesterThread` (`delivered_direct`), resolving puppet slugs against coordinator state if a caller accidentally passed one.
+  - **Alerts & milestones:** when working on a routed Vector alert (`alt_...`), update progress directly via `update_item` (`itemId`, `status: "acknowledged"`, concise `summary`) while working and close it (`status: "resolved"` with root-cause/fix/recovery evidence in `summary`) once handled or verified recovered. Use `record_update` directly for non-actionable milestones instead of sending FYI updates through `coord.py send`.
+- **Decision Advisor (`advisor`):** Receives first-line decision escalations from the coordinator, independently critiques options, splits bundled asks (`partial_split`), resolves non-blockers directly with the requesting puppet, and calls `record_decision` ONLY for genuine human blockers (setting `metadata: { requesterThread, requesterEnvironment?, advisorReviewed: true }`). Whenever `decision.resolved` fires in `mop-<space>-vector-webhook`, the webhook delivers the user's verbatim resolution to the requesting puppet **and** sends a `[Coordinator advisor-learn]` notification to the Advisor so it records reusable precedents under `$MOP_STATE_DIR/advisor/`.
+- **Coordinator workflow (`t3-workflows`):** Never messages the Master thread (`fallbackToMaster` defaults to `false`). When `advisor` is configured in `local.json`, routes `escalate_master` decision escalations to the Decision Advisor thread first instead of calling `record_decision` directly (falling back to `record_decision` only if Advisor delivery fails). P0/P1/unowned alerts and milestone updates go directly to Vector MCP (`record_alert`, `record_update`), and decision resolutions route back to the requesting puppet (plus Advisor learning hook) via webhook + signal.
 - **Governor:** Uses Vector MCP (`record_decision`, `record_alert`,
   `record_update`) for human decisions and escalations instead of messaging the
   Master thread.
@@ -113,6 +100,10 @@ In addition to standalone host-scheduled scouts (which use `memory.ts` notes), V
 
 ```json
 {
+  "advisor": {
+    "thread": "optional-advisor-thread-id",
+    "environment": "optional-linked-environment-id"
+  },
   "vector": {
     "enabled": true,
     "url": "http://127.0.0.1:4310",

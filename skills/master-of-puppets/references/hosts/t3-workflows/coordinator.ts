@@ -7,12 +7,14 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import {
+  buildAdvisorLearningMessage,
   buildDecisionPrompt,
   buildLaunchNotification,
   buildVectorAlertIntakePayload,
   buildVectorWebhookDecisionMessage,
   emptyState,
   formatVectorResolution,
+  isAdvisorDestination,
   isMasterDestination,
   isVectorDecisionTerminal,
   makeOutboxItem,
@@ -1156,8 +1158,10 @@ workflow(
         id: "vector-res-" + dec.itemId,
       }),
     );
+    let resolvedRequester = null;
+    let directCounts = null;
     if (sigStatus === "buffered" && (dec.requesterThread || dec.source)) {
-      const resolved = yield* step(
+      resolvedRequester = yield* step(
         "resolve-vector-requester",
         json,
         Effect.gen(function* () {
@@ -1171,35 +1175,60 @@ workflow(
           );
         }),
       );
-      if (resolved?.thread && resolved.thread !== cfg.governor) {
-        const counts = yield* deliver(
+      if (resolvedRequester?.thread && resolvedRequester.thread !== cfg.governor) {
+        directCounts = yield* deliver(
           cfg,
           "vector-webhook",
           [
             {
-              thread: resolved.thread,
-              ...(resolved.environment ? { environment: resolved.environment } : {}),
+              thread: resolvedRequester.thread,
+              ...(resolvedRequester.environment ? { environment: resolvedRequester.environment } : {}),
               label: "vector-webhook",
               text: dec.text,
             },
           ],
           run.id,
         );
-        return {
-          status: "delivered_direct",
-          delivery: sigStatus,
-          itemId: dec.itemId,
-          action: dec.action,
-          delivered: counts.delivered,
-          outboxed: counts.outboxed,
-        };
       }
+    }
+    let advisorNotified = false;
+    if (
+      cfg.advisor?.thread &&
+      cfg.advisor.thread !== cfg.governor &&
+      !(resolvedRequester && isAdvisorDestination(cfg, resolvedRequester))
+    ) {
+      const learnCounts = yield* deliver(
+        cfg,
+        "vector-webhook-advisor-learn",
+        [
+          {
+            thread: cfg.advisor.thread,
+            ...(cfg.advisor.environment ? { environment: cfg.advisor.environment } : {}),
+            label: "advisor-learn",
+            text: buildAdvisorLearningMessage(dec),
+          },
+        ],
+        run.id,
+      );
+      advisorNotified = learnCounts.delivered > 0;
+    }
+    if (directCounts) {
+      return {
+        status: "delivered_direct",
+        delivery: sigStatus,
+        itemId: dec.itemId,
+        action: dec.action,
+        delivered: directCounts.delivered,
+        outboxed: directCounts.outboxed,
+        advisorNotified,
+      };
     }
     return {
       status: "signaled",
       delivery: sigStatus,
       itemId: dec.itemId,
       action: dec.action,
+      advisorNotified,
     };
   }),
 );
