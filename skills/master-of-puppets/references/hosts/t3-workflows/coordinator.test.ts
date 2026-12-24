@@ -22,6 +22,7 @@ import {
   planExecution,
   resolveRequesterDestination,
   resolveSenderName,
+  shouldRetryFailedDirectDelivery,
   validateConfig,
 } from "./mop/core.ts";
 
@@ -1440,4 +1441,45 @@ test("Decision Advisor config, first-line routing, self-loop guard, and vector w
     },
   });
   assert.equal(humanResolved.resolvedBy, undefined);
+});
+
+test("shouldRetryFailedDirectDelivery skips superseded fallback failures and missing-workspace errors", () => {
+  // Superseded failure when decide already succeeded on a fallback recipient -> skip retry
+  assert.equal(
+    shouldRetryFailedDirectDelivery(
+      { thread: "thread-broken", status: "failed", error: "transient error" },
+      true,
+    ),
+    false,
+  );
+  // Permanent missing-workspace / missing-worktree error -> skip retry even if sole attempt
+  assert.equal(
+    shouldRetryFailedDirectDelivery(
+      {
+        thread: "thread-broken",
+        status: "failed",
+        error: "Couldn't recreate the missing workspace of thread thread-broken",
+      },
+      false,
+    ),
+    false,
+  );
+  assert.equal(
+    shouldRetryFailedDirectDelivery(
+      { thread: "thread-broken", status: "failed", error: "Thread not found" },
+      false,
+    ),
+    false,
+  );
+  // Transient failure with no accepted fallback -> retry
+  assert.equal(
+    shouldRetryFailedDirectDelivery(
+      { thread: "thread-ok", status: "failed", error: "ETIMEDOUT" },
+      false,
+    ),
+    true,
+  );
+  const src = readFileSync(new URL("./coordinator.ts", import.meta.url), "utf8");
+  assert.match(src, /shouldRetryFailedDirectDelivery\(/);
+  assert.match(src, /"failed_skipped"/);
 });

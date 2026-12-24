@@ -932,6 +932,17 @@ export function isAdvisorDestination(config, msg) {
   return msgEnv === advisorEnv;
 }
 
+const NON_RETRYABLE_DELIVERY_ERROR_RE =
+  /couldn't recreate the missing workspace|could not recreate the worktree|thread not found|unknown thread/i;
+
+export function shouldRetryFailedDirectDelivery(delivery, hasAcceptedDelivery = false) {
+  if (!delivery || delivery.status === "accepted") return false;
+  if (hasAcceptedDelivery) return false;
+  const err = typeof delivery.error === "string" ? delivery.error : "";
+  if (err && NON_RETRYABLE_DELIVERY_ERROR_RE.test(err)) return false;
+  return true;
+}
+
 export function buildAdvisorLearningMessage(dec) {
   const itemId = String(dec?.itemId || "").trim();
   const title = String(dec?.title || itemId || "decision").trim();

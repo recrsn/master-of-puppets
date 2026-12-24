@@ -25,6 +25,7 @@ import {
   outboxKey,
   planExecution,
   resolveRequesterDestination,
+  shouldRetryFailedDirectDelivery,
   validateConfig,
 } from "./mop/core.ts";
 
@@ -610,6 +611,7 @@ const mainWorkflow = workflow(
           json,
           Effect.gen(function* () {
             const currentCfg = yield* Effect.try(liveConfig);
+            const hasAcceptedDelivery = directDeliveries.some((d) => d.status === "accepted");
             let recDelivered = 0;
             let recOutboxed = 0;
             const retryMessages = [];
@@ -660,13 +662,22 @@ const mainWorkflow = workflow(
                   lastError: outboxItem.lastError,
                 });
                 recOutboxed += 1;
-              } else {
+              } else if (shouldRetryFailedDirectDelivery(d, hasAcceptedDelivery)) {
                 retryMessages.push({
                   thread: targetThread,
                   ...(targetEnv ? { environment: targetEnv } : {}),
                   label,
                   text,
                   clientRequestId: "coord-" + run.id + "-" + i,
+                });
+              } else {
+                yield* entry(key).set({
+                  thread: targetThread,
+                  ...(targetEnv ? { environment: targetEnv } : {}),
+                  label,
+                  text,
+                  status: "failed_skipped",
+                  lastError: d.error || "Skipped non-retryable or superseded direct delivery failure",
                 });
               }
             }
