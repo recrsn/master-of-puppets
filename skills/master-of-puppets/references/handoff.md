@@ -18,7 +18,7 @@ A stale-looking coordinator, idle thread, or unquoted peer claim never starts a 
    - **Puppets, goals, scouts, helpers:** update `coord.py puppet upsert` and `~/.t3/workflows/mop/ROUTING.md`, re-link active PR watches on the successor, and disable the predecessor's recurring schedule once the successor confirms its own (keep canonical scout names so `memory.ts` cursors carry over).
    - **Master, governor, thread coordinators:** update `local.json` / `ROUTE.md` / peer routes and notify peers of the new thread ID.
    - **Kickoff refusal:** if a successor refuses to self-enroll or arm a recurring schedule from an agent-originated launch, keep the predecessor active until the successor confirms takeover (either ask the user for one confirmation turn or use a model that accepts authorized kickoffs).
-4. **Retire the predecessor:** once the successor confirms takeover, settle or archive the old thread so no duplicate ticks or split ownership remain.
+4. **Retire the predecessor (`n-2` archival retention):** once the successor (`n`) confirms takeover, settle the immediate predecessor (`n-1`) so no duplicate ticks or split ownership remain while keeping `n-1` unarchived for quick reference. During routine hygiene passes, Governor automatically **archives `n-2` (and older) generation recycled threads** — as well as **settled finished delegated child threads** still holding worktrees — so the host can reclaim their worktrees cleanly instead of holding them indefinitely (never archive `n`, `n-1`, or any thread with open PRs or unpushed work).
 
 ## Task handoff checklist
 

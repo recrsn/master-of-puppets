@@ -44,4 +44,4 @@ State lives in `${MOP_STATE_DIR:-$HOME/.local/state/master-of-puppets}`:
 
 - **Work quietly on routine traffic.** Surface only merges, new/changed blockers, P0/P1 incidents, and decisions needing the user. Follow reporting preferences (e.g. time zone) in `rules/FLEET.md`.
 - **Be accurate:** distinguish auto-merge enabled, queued, and `MERGED`; quote raw failures; never ask a member to weaken tests or rerun flakes to green.
-- **Successor rotation:** rotate every long-running fleet thread on the configured cadence (default: every 7 days, overridable in `rules/FLEET.md`) so threads stay lean ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)).
+- **Successor rotation & `n-2` archival:** rotate every long-running fleet thread on the configured cadence (default: every 7 days, overridable in `rules/FLEET.md`) so threads stay lean ([handoff.md](../master-of-puppets/references/handoff.md#weekly-successor-rotation)). Keep active generation `n` and immediate predecessor `n-1`; Governor automatically archives `n-2` recycled threads and settled finished delegated child threads holding worktrees so the host can reclaim their worktrees.
